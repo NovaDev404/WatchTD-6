@@ -6,6 +6,7 @@ import {
   prop,
   setStatusBarVisible
 } from '@zos/ui'
+import { setPageBrightTime, resetPageBrightTime, pauseDropWristScreenOff, resetDropWristScreenOff } from '@zos/display'
 import { MAP_WIDTH, MAP_HEIGHT, COLLISION_CELL_SIZE, COLLISION_COLS, COLLISION_ROWS, COLLISION_RLE_BASE64, MAP_ROUTE_REVEAL_X, MAP_ROUTE } from './map-data'
 
 const SCREEN_W = 390
@@ -13,8 +14,8 @@ const SCREEN_H = 450
 const VIEW_Y = 48
 const VIEW_H = 327
 const FOOTER_Y = 375
-const MAP_LEFT_PAD = 50
-const MAP_CONTENT_W = MAP_WIDTH + MAP_LEFT_PAD
+const MAP_LEFT_PAD = 0
+const MAP_CONTENT_W = MAP_WIDTH
 const MIN_ZOOM = 0.75
 const MAX_ZOOM = 1.55
 const MAX_BALLOON_VIEWS = 20
@@ -180,6 +181,7 @@ Page({
     this.towerViews = []
     this.selectionCircle = null
     this.mapGutter = null
+    this.uiOverlay = null
 
     this.mode = 'game'
     this.menuOpen = false
@@ -210,6 +212,15 @@ Page({
   build() {
     setStatusBarVisible(false)
 
+    // Keep the display awake while the game page is open.
+    try {
+      const brightResult = setPageBrightTime({ brightTime: 2147483000 })
+      const wristResult = pauseDropWristScreenOff({ duration: 0 })
+      console.log('Keep-awake:', brightResult, wristResult)
+    } catch (error) {
+      console.log('Keep-awake API unavailable:', error)
+    }
+
     try {
       this.collisionMap = decodeCollisionMap()
     } catch (error) {
@@ -233,21 +244,22 @@ Page({
       bounce: 0,
       pos_x: this.scrollX,
       pos_y: this.scrollY,
-      scroll_frame_func: () => this.readMapScroll(),
-      scroll_complete_func: () => this.readMapScroll()
+      z_index: 0,
+      scroll_frame_func: () => this.clampMapScroll(),
+      scroll_complete_func: () => this.clampMapScroll()
     })
 
-    // A green gutter preserves the old camera's -50 px left boundary while
-    // keeping every child coordinate non-negative. It also defines the full
-    // 830 px scrollable content width.
-    this.mapGutter = this.mapContainer.createWidget(widget.FILL_RECT, {
+    // Fixed screen-space overlay above the scrolling map. Tower picker widgets
+    // live here so they cannot be buried by the VIEW_CONTAINER compositor.
+    this.uiOverlay = createWidget(widget.VIEW_CONTAINER, {
       x: 0,
       y: 0,
-      w: MAP_LEFT_PAD,
-      h: MAP_HEIGHT,
-      color: 0x377b46
+      w: SCREEN_W,
+      h: SCREEN_H,
+      scroll_enable: 0,
+      z_index: 1,
+      modal: 0
     })
-    this.mapGutter.setEnable(false)
 
     this.mapImage = this.mapContainer.createWidget(widget.IMG, {
       x: MAP_LEFT_PAD,
@@ -281,9 +293,16 @@ Page({
       clearInterval(this.timer)
       this.timer = null
     }
+    try {
+      resetPageBrightTime()
+      resetDropWristScreenOff()
+    } catch (error) {
+      console.log('Keep-awake cleanup failed:', error)
+    }
     this.mapContainer = null
     this.mapImage = null
     this.mapGutter = null
+    this.uiOverlay = null
     this.collisionMap = null
     this.balloonViews = []
     this.projectileViews = []
@@ -334,6 +353,20 @@ Page({
     this.selectionCircle.setEnable(false)
   },
 
+  createOverlayRect(x, y, w, h, color, visible) {
+    const result = this.uiOverlay.createWidget(widget.FILL_RECT, { x, y, w, h, color })
+    if (visible === false) result.setProperty(prop.VISIBLE, false)
+    return result
+  },
+
+  createOverlayText(x, y, w, h, text, size, color, visible) {
+    const result = this.uiOverlay.createWidget(widget.TEXT, {
+      x, y, w, h, text, text_size: size, color
+    })
+    if (visible === false) result.setProperty(prop.VISIBLE, false)
+    return result
+  },
+
   createGameUi() {
     this.headerBg = createRootRect(0, 0, SCREEN_W, VIEW_Y, 0x101b2c)
     this.titleText = createRootText(12, 4, 150, 23, 'WATCHTD 6', 17, 0xffffff)
@@ -354,16 +387,16 @@ Page({
     this.placeHint.setEnable(false)
 
     // Tower-selection modal
-    this.menuPanel = createRootRect(15, 228, 360, 141, 0x15243a, false)
-    this.menuTitle = createRootText(29, 237, 265, 24, 'CHOOSE A TOWER', 17, 0xffffff, false)
-    this.menuClose = createRootText(338, 237, 28, 24, 'X', 19, 0xffaaaa, false)
-    this.menuDartBg = createRootRect(26, 276, 170, 78, 0x2d4961, false)
-    this.menuTackBg = createRootRect(200, 276, 164, 78, 0x2d4961, false)
-    this.menuDart = createRootText(37, 289, 150, 20, 'DART MONKEY', 14, 0xffffff, false)
-    this.menuDartPrice = createRootText(37, 318, 150, 22, '$200', 16, 0x9be1a8, false)
-    this.menuTack = createRootText(211, 289, 145, 20, 'TACK TOWER', 14, 0xffffff, false)
-    this.menuTackPrice = createRootText(211, 318, 145, 22, '$280', 16, 0x9be1a8, false)
-    this.menuHint = createRootText(26, 352, 340, 18, 'Tap a tower, then tap black ground.', 10, 0xd5e3ef, false)
+    this.menuPanel = this.createOverlayRect(15, 228, 360, 141, 0x15243a, false)
+    this.menuTitle = this.createOverlayText(29, 237, 265, 24, 'CHOOSE A TOWER', 17, 0xffffff, false)
+    this.menuClose = this.createOverlayText(338, 237, 28, 24, 'X', 19, 0xffaaaa, false)
+    this.menuDartBg = this.createOverlayRect(26, 276, 170, 78, 0x2d4961, false)
+    this.menuTackBg = this.createOverlayRect(200, 276, 164, 78, 0x2d4961, false)
+    this.menuDart = this.createOverlayText(37, 289, 150, 20, 'DART MONKEY', 14, 0xffffff, false)
+    this.menuDartPrice = this.createOverlayText(37, 318, 150, 22, '$200', 16, 0x9be1a8, false)
+    this.menuTack = this.createOverlayText(211, 289, 145, 20, 'TACK TOWER', 14, 0xffffff, false)
+    this.menuTackPrice = this.createOverlayText(211, 318, 145, 22, '$280', 16, 0x9be1a8, false)
+    this.menuHint = this.createOverlayText(26, 352, 340, 18, 'Tap a tower, then tap black ground.', 10, 0xd5e3ef, false)
 
     this.statusPanel = createRootRect(45, 155, 300, 100, 0x42232b, false)
     this.statusPanel.setEnable(false)
@@ -416,18 +449,28 @@ Page({
     } catch (error) {
       // Keep the last known offsets if the firmware does not expose MORE.
     }
+    this.clampMapScroll()
+  },
+
+  clampMapScroll() {
+    if (!this.mapContainer) return
+    const x = clamp(this.scrollX, 0, this.maxScrollX())
+    const y = clamp(this.scrollY, 0, this.maxScrollY())
+    if (Math.abs(x - this.scrollX) > 0.5 || Math.abs(y - this.scrollY) > 0.5) {
+      this.scrollX = x
+      this.scrollY = y
+      this.mapContainer.setProperty(prop.MORE, {
+        pos_x: Math.round(x),
+        pos_y: Math.round(y)
+      })
+    } else {
+      this.scrollX = x
+      this.scrollY = y
+    }
   },
 
   applyZoomToMap() {
     if (!this.mapContainer || !this.mapImage) return
-    if (this.mapGutter) {
-      this.mapGutter.setProperty(prop.MORE, {
-        x: 0,
-        y: 0,
-        w: Math.round(MAP_LEFT_PAD * this.zoom),
-        h: Math.round(MAP_HEIGHT * this.zoom)
-      })
-    }
     this.mapImage.setProperty(prop.MORE, {
       x: Math.round(MAP_LEFT_PAD * this.zoom),
       y: 0,
@@ -505,8 +548,8 @@ Page({
     }
 
     // Manually implement horizontal panning.
-    // Dragging left moves the map towards its right side.
-    const dx = this.scrollTap.lastX - x
+    // Match direct manipulation: the map follows the finger direction.
+    const dx = x - this.scrollTap.lastX
 
     if (dx !== 0) {
       this.scrollX = clamp(
