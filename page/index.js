@@ -1,0 +1,1016 @@
+import {
+  createWidget,
+  deleteWidget,
+  widget,
+  event,
+  prop,
+  setStatusBarVisible
+} from '@zos/ui'
+import { MAP_WIDTH, MAP_HEIGHT, COLLISION_CELL_SIZE, COLLISION_COLS, COLLISION_ROWS, COLLISION_RLE_BASE64, MAP_ROUTE_REVEAL_X, MAP_ROUTE } from './map-data'
+
+const SCREEN_W = 390
+const SCREEN_H = 450
+const VIEW_Y = 48
+const VIEW_H = 327
+const FOOTER_Y = 375
+const MAP_LEFT_PAD = 50
+const MAP_CONTENT_W = MAP_WIDTH + MAP_LEFT_PAD
+const MIN_ZOOM = 0.75
+const MAX_ZOOM = 1.55
+const MAX_BALLOON_VIEWS = 20
+const MAX_PROJECTILE_VIEWS = 16
+const MAX_TOWERS = 20
+const TOWER_TYPES = [
+  { id: 'dart', name: 'DART MONKEY', short: 'DART', price: 200, range: 142, reload: 0.62, image: 'tower_dart.png' },
+  { id: 'tack', name: 'TACK TOWER', short: 'TACK', price: 280, range: 105, reload: 0.88, image: 'tower_tack.png' }
+]
+const BALLOON_IMAGES = ['balloon_red.png', 'balloon_blue.png', 'balloon_green.png', 'balloon_yellow.png']
+const BALLOON_COLOURS = [0xef4444, 0x3986f4, 0x27b86b, 0xf0c43c]
+const TILE_WHITE_PATH = 0
+const TILE_BLACK_GROUND = 1
+const TILE_RED_FOLIAGE = 2
+const TILE_YELLOW_HIDDEN_PATH = 3
+
+function clamp(value, min, max) {
+  return Math.max(min, Math.min(max, value))
+}
+
+function distance(ax, ay, bx, by) {
+  const dx = ax - bx
+  const dy = ay - by
+  return Math.sqrt(dx * dx + dy * dy)
+}
+
+function decodeBase64(value) {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+  const output = new Uint8Array(Math.floor(value.length * 3 / 4))
+  let out = 0
+  let buffer = 0
+  let bits = 0
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charAt(i)
+    if (code === '=') break
+    const digit = alphabet.indexOf(code)
+    if (digit < 0) continue
+    buffer = (buffer << 6) | digit
+    bits += 6
+    if (bits >= 8) {
+      bits -= 8
+      output[out++] = (buffer >> bits) & 255
+    }
+  }
+  return output.subarray(0, out)
+}
+
+function decodeCollisionMap() {
+  const encoded = decodeBase64(COLLISION_RLE_BASE64)
+  const pixels = new Uint8Array(COLLISION_COLS * COLLISION_ROWS)
+  let cursor = 0
+
+  for (let y = 0; y < COLLISION_ROWS; y += 1) {
+    let x = 0
+    while (x < COLLISION_COLS) {
+      if (cursor + 1 >= encoded.length) throw new Error('Collision map data is truncated')
+      const packed = encoded[cursor] | (encoded[cursor + 1] << 8)
+      cursor += 2
+      const colour = packed & 3
+      const run = packed >>> 2
+      if (run <= 0 || x + run > COLLISION_COLS) throw new Error('Collision map contains an invalid run')
+      pixels.fill(colour, y * COLLISION_COLS + x, y * COLLISION_COLS + x + run)
+      x += run
+    }
+  }
+  return pixels
+}
+
+function getCollisionType(map, x, y) {
+  if (!map || !isFinite(x) || !isFinite(y) || x < 0 || y < 0 || x >= MAP_WIDTH || y >= MAP_HEIGHT) {
+    return TILE_RED_FOLIAGE
+  }
+  const gx = clamp(Math.floor(x / COLLISION_CELL_SIZE), 0, COLLISION_COLS - 1)
+  const gy = clamp(Math.floor(y / COLLISION_CELL_SIZE), 0, COLLISION_ROWS - 1)
+  return map[gy * COLLISION_COLS + gx]
+}
+
+function buildPathMetrics() {
+  const points = []
+  for (let i = 0; i < MAP_ROUTE.length; i += 1) {
+    const p = MAP_ROUTE[i]
+    if (p && isFinite(p[0]) && isFinite(p[1])) points.push({ x: p[0], y: p[1] })
+  }
+  const lengths = []
+  let total = 0
+  for (let i = 0; i < points.length - 1; i += 1) {
+    const length = distance(points[i].x, points[i].y, points[i + 1].x, points[i + 1].y)
+    lengths.push(length)
+    total += length
+  }
+  return { points, lengths, total }
+}
+
+const PATH_METRICS = buildPathMetrics()
+
+function pointOnPath(progress) {
+  if (!isFinite(progress) || progress <= 0) return PATH_METRICS.points[0]
+  let remaining = progress
+  for (let i = 0; i < PATH_METRICS.lengths.length; i += 1) {
+    const segmentLength = PATH_METRICS.lengths[i]
+    if (remaining <= segmentLength) {
+      const a = PATH_METRICS.points[i]
+      const b = PATH_METRICS.points[i + 1]
+      const t = segmentLength > 0 ? remaining / segmentLength : 0
+      return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }
+    }
+    remaining -= segmentLength
+  }
+  return PATH_METRICS.points[PATH_METRICS.points.length - 1]
+}
+
+function createRootRect(x, y, w, h, color, visible) {
+  const result = createWidget(widget.FILL_RECT, { x, y, w, h, color })
+  if (visible === false) result.setProperty(prop.VISIBLE, false)
+  return result
+}
+
+function createRootText(x, y, w, h, text, size, color, visible) {
+  const result = createWidget(widget.TEXT, {
+    x, y, w, h, text,
+    text_size: size,
+    color
+  })
+  if (visible === false) result.setProperty(prop.VISIBLE, false)
+  return result
+}
+
+function setText(target, text) {
+  if (!target) return
+  target.setProperty(prop.MORE, { text: String(text) })
+}
+
+function setVisible(target, visible) {
+  if (target) target.setProperty(prop.VISIBLE, !!visible)
+}
+
+function setWidgetGeometry(target, x, y, w, h) {
+  if (!target) return
+  target.setProperty(prop.MORE, {
+    x: Math.round(x),
+    y: Math.round(y),
+    w: Math.max(1, Math.round(w)),
+    h: Math.max(1, Math.round(h))
+  })
+}
+
+Page({
+  state: {},
+
+  onInit() {
+    this.mapContainer = null
+    this.mapImage = null
+    this.timer = null
+    this.zoom = 1
+    // At zoom 1, (0, 0) reproduces the old camera (-50, 0): the 50 px
+    // gutter places world x=0 at screen x=50 without negative coordinates.
+    this.scrollX = 0
+    this.scrollY = 0
+    this.scrollTap = { down: false, moved: false, x: 0, y: 0, lastX: 0 }
+    this.collisionMap = null
+    this.balloonViews = []
+    this.projectileViews = []
+    this.towerViews = []
+    this.selectionCircle = null
+    this.mapGutter = null
+
+    this.mode = 'game'
+    this.menuOpen = false
+    this.placingType = null
+    this.selectedTower = -1
+    this.money = 650
+    this.lives = 50
+    this.round = 1
+    this.waveActive = false
+    this.paused = false
+    this.waveCleared = false
+    this.spawnLeft = 0
+    this.spawnClock = 0
+    this.nextBalloonId = 1
+    this.nextProjectileId = 1
+    this.balloons = []
+    this.towers = []
+    this.projectiles = []
+    this.lastFrame = 0
+    this.gameOver = false
+    this.lastHud = ''
+    this.lastFooter = ''
+    this.lastStatusState = null
+    this.lastPlaceHintVisible = null
+    this.lastRoundClearedVisible = null
+  },
+
+  build() {
+    setStatusBarVisible(false)
+
+    try {
+      this.collisionMap = decodeCollisionMap()
+    } catch (error) {
+      console.log('Collision map load failed:', error)
+      this.collisionMap = null
+    }
+
+    if (!this.collisionMap || PATH_METRICS.points.length < 2 || PATH_METRICS.total <= 0) {
+      console.log('Map data is invalid; check assets/collision_map.png')
+      return
+    }
+
+    // The only map-rendering widget: a native image inside a native scrolling
+    // container. The watch compositor handles all map panning.
+    this.mapContainer = createWidget(widget.VIEW_CONTAINER, {
+      x: 0,
+      y: VIEW_Y,
+      w: SCREEN_W,
+      h: VIEW_H,
+      scroll_enable: 1,
+      bounce: 0,
+      pos_x: this.scrollX,
+      pos_y: this.scrollY,
+      scroll_frame_func: () => this.readMapScroll(),
+      scroll_complete_func: () => this.readMapScroll()
+    })
+
+    // A green gutter preserves the old camera's -50 px left boundary while
+    // keeping every child coordinate non-negative. It also defines the full
+    // 830 px scrollable content width.
+    this.mapGutter = this.mapContainer.createWidget(widget.FILL_RECT, {
+      x: 0,
+      y: 0,
+      w: MAP_LEFT_PAD,
+      h: MAP_HEIGHT,
+      color: 0x377b46
+    })
+    this.mapGutter.setEnable(false)
+
+    this.mapImage = this.mapContainer.createWidget(widget.IMG, {
+      x: MAP_LEFT_PAD,
+      y: 0,
+      w: MAP_WIDTH,
+      h: MAP_HEIGHT,
+      src: 'base_map.png',
+      auto_scale: true
+    })
+
+    this.createActorPools()
+    this.createGameUi()
+    this.applyZoomToMap()
+    this.mapContainer.setProperty(prop.MORE, { pos_x: this.scrollX, pos_y: this.scrollY })
+    this.updateAllActorViews()
+    this.updateUi(true)
+
+    // Tap events are attached to the map image. A drag is left to the native
+    // VIEW_CONTAINER; only a short press-release is treated as a map tap.
+    this.mapImage.addEventListener(event.CLICK_DOWN, (info) => this.onMapDown(info))
+    this.mapImage.addEventListener(event.MOVE, (info) => this.onMapMove(info))
+    this.mapImage.addEventListener(event.CLICK_UP, (info) => this.onMapUp(info))
+
+    this.lastFrame = Date.now()
+    this.timer = setInterval(() => this.tick(), 50)
+    console.log('WatchTD6 native-map game loop started')
+  },
+
+  onDestroy() {
+    if (this.timer !== null) {
+      clearInterval(this.timer)
+      this.timer = null
+    }
+    this.mapContainer = null
+    this.mapImage = null
+    this.mapGutter = null
+    this.collisionMap = null
+    this.balloonViews = []
+    this.projectileViews = []
+    this.towerViews = []
+    this.balloons = []
+    this.towers = []
+    this.projectiles = []
+  },
+
+  createActorPools() {
+    for (let i = 0; i < MAX_BALLOON_VIEWS; i += 1) {
+      const view = this.mapContainer.createWidget(widget.IMG, {
+        x: MAP_LEFT_PAD,
+        y: 0,
+        w: 28,
+        h: 34,
+        src: BALLOON_IMAGES[0],
+        auto_scale: true
+      })
+      view.setProperty(prop.VISIBLE, false)
+      view.setEnable(false)
+      this.balloonViews.push({ widget: view, balloonId: 0 })
+    }
+
+    for (let i = 0; i < MAX_PROJECTILE_VIEWS; i += 1) {
+      const view = this.mapContainer.createWidget(widget.IMG, {
+        x: MAP_LEFT_PAD,
+        y: 0,
+        w: 12,
+        h: 12,
+        src: 'projectile.png',
+        auto_scale: true
+      })
+      view.setProperty(prop.VISIBLE, false)
+      view.setEnable(false)
+      this.projectileViews.push({ widget: view, projectileId: 0 })
+    }
+
+    // A translucent filled range disk indicates the currently selected tower.
+    this.selectionCircle = this.mapContainer.createWidget(widget.CIRCLE, {
+      center_x: MAP_LEFT_PAD,
+      center_y: 0,
+      radius: 100,
+      color: 0x9be15d,
+      alpha: 38
+    })
+    this.selectionCircle.setProperty(prop.VISIBLE, false)
+    this.selectionCircle.setEnable(false)
+  },
+
+  createGameUi() {
+    this.headerBg = createRootRect(0, 0, SCREEN_W, VIEW_Y, 0x101b2c)
+    this.titleText = createRootText(12, 4, 150, 23, 'WATCHTD 6', 17, 0xffffff)
+    this.livesText = createRootText(14, 26, 90, 20, '♥ 50', 15, 0xff7777)
+    this.moneyText = createRootText(145, 26, 90, 20, '$650', 15, 0x8be3a2)
+    this.roundText = createRootText(282, 26, 100, 20, 'ROUND 1', 14, 0xf4d477)
+
+    this.footerBg = createRootRect(0, FOOTER_Y, SCREEN_W, SCREEN_H - FOOTER_Y, 0x101b2c)
+    this.menuButton = this.createButton(10, 387, 130, 51, 0x235a83, 'MONKEYS', 'TOWERS', 16, 11, () => {
+      if (this.mode === 'placing') this.cancelPlacement()
+      else this.openTowerMenu()
+    })
+    this.zoomOutButton = this.createButton(143, 387, 52, 51, 0x29394d, '−', 'ZOOM', 24, 10, () => this.setZoom(this.zoom - 0.15))
+    this.zoomInButton = this.createButton(201, 387, 52, 51, 0x29394d, '+', 'ZOOM', 24, 10, () => this.setZoom(this.zoom + 0.15))
+    this.waveButton = this.createButton(262, 387, 118, 51, 0x26734a, 'START', 'WAVE CONTROL', 16, 10, () => this.toggleWave())
+
+    this.placeHint = createRootText(10, 52, 370, 24, '', 13, 0xffffff, false)
+    this.placeHint.setEnable(false)
+
+    // Tower-selection modal
+    this.menuPanel = createRootRect(15, 228, 360, 141, 0x15243a, false)
+    this.menuTitle = createRootText(29, 237, 265, 24, 'CHOOSE A TOWER', 17, 0xffffff, false)
+    this.menuClose = createRootText(338, 237, 28, 24, 'X', 19, 0xffaaaa, false)
+    this.menuDartBg = createRootRect(26, 276, 170, 78, 0x2d4961, false)
+    this.menuTackBg = createRootRect(200, 276, 164, 78, 0x2d4961, false)
+    this.menuDart = createRootText(37, 289, 150, 20, 'DART MONKEY', 14, 0xffffff, false)
+    this.menuDartPrice = createRootText(37, 318, 150, 22, '$200', 16, 0x9be1a8, false)
+    this.menuTack = createRootText(211, 289, 145, 20, 'TACK TOWER', 14, 0xffffff, false)
+    this.menuTackPrice = createRootText(211, 318, 145, 22, '$280', 16, 0x9be1a8, false)
+    this.menuHint = createRootText(26, 352, 340, 18, 'Tap a tower, then tap black ground.', 10, 0xd5e3ef, false)
+
+    this.statusPanel = createRootRect(45, 155, 300, 100, 0x42232b, false)
+    this.statusPanel.setEnable(false)
+    this.statusTitle = createRootText(70, 174, 250, 30, '', 24, 0xffffff, false)
+    this.statusTitle.setEnable(false)
+    this.statusLine = createRootText(64, 211, 265, 24, '', 13, 0xffffff, false)
+    this.statusLine.setEnable(false)
+
+    this.createButtonListeners()
+  },
+
+  createButton(x, y, w, h, color, title, subtitle, titleSize, subtitleSize, callback) {
+    const bg = createRootRect(x, y, w, h, color)
+    const titleText = createRootText(x + 5, y + 5, w - 10, 25, title, titleSize, 0xffffff)
+    const subtitleText = createRootText(x + 4, y + 29, w - 8, 17, subtitle, subtitleSize, 0xd6e5f2)
+    const trigger = () => callback()
+
+    // Text is decorative; let touches pass through to the background.
+    titleText.setEnable(false)
+    subtitleText.setEnable(false)
+
+    bg.addEventListener(event.CLICK_UP, trigger)
+    return { bg, titleText, subtitleText, callback }
+  },
+
+  createButtonListeners() {
+    // Let tower-card backgrounds receive taps.
+    this.menuDart.setEnable(false)
+    this.menuDartPrice.setEnable(false)
+    this.menuTack.setEnable(false)
+    this.menuTackPrice.setEnable(false)
+
+    const close = () => this.closeTowerMenu()
+    this.menuPanel.addEventListener(event.CLICK_UP, close)
+    this.menuClose.addEventListener(event.CLICK_UP, close)
+    this.menuDartBg.addEventListener(event.CLICK_UP, () => this.chooseTower(0))
+    this.menuDart.addEventListener(event.CLICK_UP, () => this.chooseTower(0))
+    this.menuDartPrice.addEventListener(event.CLICK_UP, () => this.chooseTower(0))
+    this.menuTackBg.addEventListener(event.CLICK_UP, () => this.chooseTower(1))
+    this.menuTack.addEventListener(event.CLICK_UP, () => this.chooseTower(1))
+    this.menuTackPrice.addEventListener(event.CLICK_UP, () => this.chooseTower(1))
+  },
+
+  readMapScroll() {
+    if (!this.mapContainer) return
+    try {
+      const properties = this.mapContainer.getProperty(prop.MORE, {})
+      if (properties && isFinite(properties.pos_x)) this.scrollX = properties.pos_x
+      if (properties && isFinite(properties.pos_y)) this.scrollY = properties.pos_y
+    } catch (error) {
+      // Keep the last known offsets if the firmware does not expose MORE.
+    }
+  },
+
+  applyZoomToMap() {
+    if (!this.mapContainer || !this.mapImage) return
+    if (this.mapGutter) {
+      this.mapGutter.setProperty(prop.MORE, {
+        x: 0,
+        y: 0,
+        w: Math.round(MAP_LEFT_PAD * this.zoom),
+        h: Math.round(MAP_HEIGHT * this.zoom)
+      })
+    }
+    this.mapImage.setProperty(prop.MORE, {
+      x: Math.round(MAP_LEFT_PAD * this.zoom),
+      y: 0,
+      w: Math.round(MAP_WIDTH * this.zoom),
+      h: Math.round(MAP_HEIGHT * this.zoom),
+      auto_scale: true
+    })
+  },
+
+  maxScrollX() {
+    return Math.max(0, MAP_CONTENT_W * this.zoom - SCREEN_W)
+  },
+
+  maxScrollY() {
+    return Math.max(0, MAP_HEIGHT * this.zoom - VIEW_H)
+  },
+
+  setZoom(nextZoom) {
+    if (!this.mapContainer) return
+    this.readMapScroll()
+    const oldZoom = this.zoom
+    const centreWorldX = (this.scrollX + SCREEN_W / 2) / oldZoom
+    const centreWorldY = (this.scrollY + VIEW_H / 2) / oldZoom
+    this.zoom = clamp(nextZoom, MIN_ZOOM, MAX_ZOOM)
+    this.applyZoomToMap()
+    this.scrollX = clamp(centreWorldX * this.zoom - SCREEN_W / 2, 0, this.maxScrollX())
+    this.scrollY = clamp(centreWorldY * this.zoom - VIEW_H / 2, 0, this.maxScrollY())
+    this.mapContainer.setProperty(prop.MORE, { pos_x: this.scrollX, pos_y: this.scrollY })
+    this.updateAllActorViews()
+    this.updateSelectionOverlay()
+  },
+
+  screenToWorld(screenX, screenY) {
+    this.readMapScroll()
+    // Zepp gesture info reports screen-space coordinates; the container's
+    // origin is VIEW_Y, so convert Y into its local scrollable coordinate.
+    return {
+      x: (this.scrollX + screenX) / this.zoom - MAP_LEFT_PAD,
+      y: (this.scrollY + screenY - VIEW_Y) / this.zoom
+    }
+  },
+
+  worldToContainer(x, y) {
+    return {
+      x: (x + MAP_LEFT_PAD) * this.zoom,
+      y: y * this.zoom
+    }
+  },
+
+  onMapDown(info) {
+    this.readMapScroll()
+
+    const x = Number(info.x) || 0
+    const y = Number(info.y) || 0
+
+    this.scrollTap.down = true
+    this.scrollTap.moved = false
+    this.scrollTap.x = x
+    this.scrollTap.y = y
+    this.scrollTap.lastX = x
+  },
+
+  onMapMove(info) {
+    if (!this.scrollTap.down || !this.mapContainer) return
+
+    const rawX = Number(info.x)
+    const rawY = Number(info.y)
+
+    const x = isFinite(rawX) ? rawX : this.scrollTap.lastX
+    const y = isFinite(rawY) ? rawY : this.scrollTap.y
+
+    // Detect dragging rather than tapping.
+    if (distance(x, y, this.scrollTap.x, this.scrollTap.y) > 8) {
+      this.scrollTap.moved = true
+    }
+
+    // Manually implement horizontal panning.
+    // Dragging left moves the map towards its right side.
+    const dx = this.scrollTap.lastX - x
+
+    if (dx !== 0) {
+      this.scrollX = clamp(
+        this.scrollX + dx,
+        0,
+        this.maxScrollX()
+      )
+
+      this.mapContainer.setProperty(prop.MORE, {
+        pos_x: Math.round(this.scrollX)
+      })
+    }
+
+    this.scrollTap.lastX = x
+  },
+
+  onMapUp(info) {
+    if (!this.scrollTap.down) return
+    const x = Number(info.x) || this.scrollTap.x
+    const y = Number(info.y) || this.scrollTap.y
+    const moved = this.scrollTap.moved || distance(x, y, this.scrollTap.x, this.scrollTap.y) > 8
+    this.scrollTap.down = false
+    this.readMapScroll()
+    if (moved || y < VIEW_Y || y >= FOOTER_Y) return
+    const world = this.screenToWorld(x, y)
+    if (this.mode === 'placing') this.tryPlaceAt(world.x, world.y)
+    else this.selectTowerAt(world.x, world.y)
+  },
+
+  collisionTypeAt(x, y) {
+    return getCollisionType(this.collisionMap, x, y)
+  },
+
+  validPlacement(worldX, worldY, type) {
+    if (!type || worldX < 27 || worldY < 28 || worldX > MAP_WIDTH - 27 || worldY > MAP_HEIGHT - 28) return false
+
+    // Sample a 5x5 grid just inside the 48x52 px tower footprint. Every
+    // sample must be black; white/yellow paths and red foliage are forbidden.
+    for (let gy = -2; gy <= 2; gy += 1) {
+      for (let gx = -2; gx <= 2; gx += 1) {
+        const tile = this.collisionTypeAt(worldX + gx * 11, worldY + gy * 12)
+        if (tile !== TILE_BLACK_GROUND) return false
+      }
+    }
+
+    for (let i = 0; i < this.towers.length; i += 1) {
+      if (distance(worldX, worldY, this.towers[i].x, this.towers[i].y) < 48) return false
+    }
+    return this.money >= type.price && this.towers.length < MAX_TOWERS
+  },
+
+  tryPlaceAt(worldX, worldY) {
+    if (!this.placingType) return
+    if (!this.validPlacement(worldX, worldY, this.placingType)) return
+    const type = this.placingType
+    this.money -= type.price
+    const view = this.mapContainer.createWidget(widget.IMG, {
+      x: 0,
+      y: 0,
+      w: 48,
+      h: 52,
+      src: type.image,
+      auto_scale: true
+    })
+    view.setEnable(false)
+    const tower = {
+      id: this.towers.length + 1,
+      type: type.id,
+      x: worldX,
+      y: worldY,
+      cooldown: 0,
+      view
+    }
+    this.towers.push(tower)
+    this.towerViews.push(view)
+    this.placingType = null
+    this.mode = 'game'
+    this.selectedTower = this.towers.length - 1
+    this.updateTowerView(tower)
+    this.updateSelectionOverlay()
+    this.updateUi(true)
+  },
+
+  selectTowerAt(worldX, worldY) {
+    let selected = -1
+    for (let i = this.towers.length - 1; i >= 0; i -= 1) {
+      if (distance(worldX, worldY, this.towers[i].x, this.towers[i].y) <= 27) {
+        selected = i
+        break
+      }
+    }
+    this.selectedTower = selected
+    this.updateSelectionOverlay()
+  },
+
+  updateSelectionOverlay() {
+    if (!this.selectionCircle) return
+    if (this.selectedTower < 0 || this.selectedTower >= this.towers.length) {
+      this.selectionCircle.setProperty(prop.VISIBLE, false)
+      return
+    }
+    const tower = this.towers[this.selectedTower]
+    const centre = this.worldToContainer(tower.x, tower.y)
+    const type = TOWER_TYPES[tower.type === 'tack' ? 1 : 0]
+    this.selectionCircle.setProperty(prop.MORE, {
+      center_x: centre.x,
+      center_y: centre.y,
+      radius: type.range * this.zoom,
+      color: 0x9be15d,
+      alpha: 38
+    })
+    this.selectionCircle.setProperty(prop.VISIBLE, true)
+  },
+
+  openTowerMenu() {
+    if (this.gameOver) return
+    this.menuOpen = true
+    this.mode = 'menu'
+    this.selectedTower = -1
+    this.updateSelectionOverlay()
+    this.setMenuVisible(true)
+    this.updateUi(true)
+  },
+
+  closeTowerMenu() {
+    this.menuOpen = false
+    this.mode = 'game'
+    this.setMenuVisible(false)
+    this.updateUi(true)
+  },
+
+  setMenuVisible(visible) {
+    const items = [this.menuPanel, this.menuTitle, this.menuClose, this.menuDartBg,
+      this.menuTackBg, this.menuDart, this.menuDartPrice, this.menuTack,
+      this.menuTackPrice, this.menuHint]
+    for (let i = 0; i < items.length; i += 1) setVisible(items[i], visible)
+  },
+
+  chooseTower(index) {
+    const type = TOWER_TYPES[index]
+    if (!type || this.money < type.price || this.towers.length >= MAX_TOWERS) return
+    this.placingType = type
+    this.mode = 'placing'
+    this.menuOpen = false
+    this.selectedTower = -1
+    this.setMenuVisible(false)
+    this.updateSelectionOverlay()
+    this.updateUi(true)
+  },
+
+  cancelPlacement() {
+    this.placingType = null
+    this.mode = 'game'
+    this.updateUi(true)
+  },
+
+  createBalloon() {
+    let slot = -1
+    for (let i = 0; i < this.balloonViews.length; i += 1) {
+      if (this.balloonViews[i].balloonId === 0) {
+        slot = i
+        break
+      }
+    }
+    if (slot < 0) return false
+
+    const id = this.nextBalloonId++
+    const colourIndex = (this.round + this.spawnLeft) % BALLOON_COLOURS.length
+    const slotView = this.balloonViews[slot]
+    slotView.balloonId = id
+    slotView.widget.setProperty(prop.MORE, { src: BALLOON_IMAGES[colourIndex] })
+    slotView.widget.setProperty(prop.VISIBLE, false)
+    this.balloons.push({
+      id,
+      distance: 0,
+      colour: BALLOON_COLOURS[colourIndex],
+      viewSlot: slot,
+      x: PATH_METRICS.points[0].x,
+      y: PATH_METRICS.points[0].y,
+      hidden: true
+    })
+    return true
+  },
+
+  freeBalloon(balloon) {
+    const slot = this.balloonViews[balloon.viewSlot]
+    if (slot) {
+      slot.balloonId = 0
+      slot.widget.setProperty(prop.VISIBLE, false)
+    }
+  },
+
+  createProjectile(tower, target) {
+    let slot = -1
+    for (let i = 0; i < this.projectileViews.length; i += 1) {
+      if (this.projectileViews[i].projectileId === 0) {
+        slot = i
+        break
+      }
+    }
+    if (slot < 0) return
+    const id = this.nextProjectileId++
+    this.projectileViews[slot].projectileId = id
+    this.projectileViews[slot].widget.setProperty(prop.VISIBLE, true)
+    this.projectiles.push({
+      id,
+      x: tower.x,
+      y: tower.y - 12,
+      targetId: target.id,
+      speed: tower.type === 'tack' ? 330 : 390,
+      viewSlot: slot
+    })
+  },
+
+  freeProjectile(projectile) {
+    const slot = this.projectileViews[projectile.viewSlot]
+    if (slot) {
+      slot.projectileId = 0
+      slot.widget.setProperty(prop.VISIBLE, false)
+    }
+  },
+
+  getBalloonPosition(balloon) {
+    const point = pointOnPath(balloon.distance)
+    balloon.x = point.x
+    balloon.y = point.y
+    // Balloons begin just outside the left edge and remain hidden beneath
+    // the yellow foliage-covered entrance until they reach the white road.
+    balloon.hidden = point.x < MAP_ROUTE_REVEAL_X ||
+      this.collisionTypeAt(point.x, point.y) === TILE_YELLOW_HIDDEN_PATH
+    return point
+  },
+
+  updateTowerView(tower) {
+    if (!tower || !tower.view) return
+    const p = this.worldToContainer(tower.x, tower.y)
+    setWidgetGeometry(tower.view, p.x - 24 * this.zoom, p.y - 26 * this.zoom, 48 * this.zoom, 52 * this.zoom)
+  },
+
+  updateBalloonView(balloon) {
+    if (!balloon) return
+    const slot = this.balloonViews[balloon.viewSlot]
+    if (!slot || slot.balloonId !== balloon.id) return
+    if (balloon.hidden) {
+      slot.widget.setProperty(prop.VISIBLE, false)
+      return
+    }
+    const p = this.worldToContainer(balloon.x, balloon.y)
+    setWidgetGeometry(slot.widget, p.x - 14 * this.zoom, p.y - 17 * this.zoom, 28 * this.zoom, 34 * this.zoom)
+    slot.widget.setProperty(prop.VISIBLE, true)
+  },
+
+  updateProjectileView(projectile) {
+    if (!projectile) return
+    const slot = this.projectileViews[projectile.viewSlot]
+    if (!slot || slot.projectileId !== projectile.id) return
+    const p = this.worldToContainer(projectile.x, projectile.y)
+    setWidgetGeometry(slot.widget, p.x - 6 * this.zoom, p.y - 6 * this.zoom, 12 * this.zoom, 12 * this.zoom)
+  },
+
+  updateAllActorViews() {
+    for (let i = 0; i < this.towers.length; i += 1) this.updateTowerView(this.towers[i])
+    for (let i = 0; i < this.balloons.length; i += 1) {
+      this.getBalloonPosition(this.balloons[i])
+      this.updateBalloonView(this.balloons[i])
+    }
+    for (let i = 0; i < this.projectiles.length; i += 1) this.updateProjectileView(this.projectiles[i])
+  },
+
+  toggleWave() {
+    if (this.gameOver) {
+      this.resetGame()
+      return
+    }
+    if (this.waveActive) {
+      this.paused = !this.paused
+      this.updateUi(true)
+      return
+    }
+    this.startWave()
+  },
+
+  startWave() {
+    this.waveActive = true
+    this.paused = false
+    this.waveCleared = false
+    this.spawnLeft = 8 + this.round * 2
+    this.spawnClock = 0
+    this.updateUi(true)
+  },
+
+  resetGame() {
+    for (let i = 0; i < this.balloons.length; i += 1) this.freeBalloon(this.balloons[i])
+    for (let i = 0; i < this.projectiles.length; i += 1) this.freeProjectile(this.projectiles[i])
+    this.money = 650
+    this.lives = 50
+    this.round = 1
+    this.waveActive = false
+    this.paused = false
+    this.waveCleared = false
+    this.spawnLeft = 0
+    this.spawnClock = 0
+    this.balloons = []
+    this.projectiles = []
+    for (let i = 0; i < this.towers.length; i += 1) {
+      const tower = this.towers[i]
+      if (tower.view) deleteWidget(tower.view)
+    }
+    this.towers = []
+    this.towerViews = []
+    this.nextBalloonId = 1
+    this.nextProjectileId = 1
+    this.gameOver = false
+    this.selectedTower = -1
+    this.placingType = null
+    this.mode = 'game'
+    this.updateSelectionOverlay()
+    this.updateUi(true)
+  },
+
+  tick() {
+    if (!this.mapContainer) return
+    try {
+      const now = Date.now()
+      const dt = clamp((now - this.lastFrame) / 1000, 0.001, 0.2)
+      this.lastFrame = now
+      this.readMapScroll()
+      this.updateGame(dt)
+      this.updateUi(false)
+    } catch (error) {
+      console.log('Native game loop error:', error)
+    }
+  },
+
+  updateGame(dt) {
+    if (!this.waveActive || this.paused || this.gameOver) return
+
+    this.spawnClock += dt
+    if (this.spawnLeft > 0 && this.spawnClock >= 0.82) {
+      this.spawnClock = 0
+      if (this.createBalloon()) this.spawnLeft -= 1
+    }
+
+    for (let i = this.balloons.length - 1; i >= 0; i -= 1) {
+      const balloon = this.balloons[i]
+      balloon.distance += (29 + this.round * 1.2) * dt
+      if (!isFinite(balloon.distance)) balloon.distance = 0
+      if (balloon.distance >= PATH_METRICS.total) {
+        this.freeBalloon(balloon)
+        this.balloons.splice(i, 1)
+        this.lives -= 1
+        if (this.lives <= 0) {
+          this.lives = 0
+          this.gameOver = true
+          this.waveActive = false
+          break
+        }
+      } else {
+        this.getBalloonPosition(balloon)
+        this.updateBalloonView(balloon)
+      }
+    }
+
+    if (!this.gameOver) {
+      for (let i = 0; i < this.towers.length; i += 1) {
+        const tower = this.towers[i]
+        tower.cooldown -= dt
+        if (tower.cooldown > 0) continue
+        const type = TOWER_TYPES[tower.type === 'tack' ? 1 : 0]
+        let target = null
+        let bestDistance = type.range
+        for (let b = 0; b < this.balloons.length; b += 1) {
+          const balloon = this.balloons[b]
+          if (balloon.hidden) continue
+          const d = distance(tower.x, tower.y, balloon.x, balloon.y)
+          if (d < bestDistance) {
+            bestDistance = d
+            target = balloon
+          }
+        }
+        if (target) {
+          tower.cooldown = type.reload
+          this.createProjectile(tower, target)
+        }
+      }
+    }
+
+    for (let i = this.projectiles.length - 1; i >= 0; i -= 1) {
+      const projectile = this.projectiles[i]
+      let target = null
+      for (let b = 0; b < this.balloons.length; b += 1) {
+        if (this.balloons[b].id === projectile.targetId) {
+          target = this.balloons[b]
+          break
+        }
+      }
+      if (!target) {
+        this.freeProjectile(projectile)
+        this.projectiles.splice(i, 1)
+        continue
+      }
+
+      const dx = target.x - projectile.x
+      const dy = target.y - projectile.y
+      const d = Math.sqrt(dx * dx + dy * dy)
+      const step = projectile.speed * dt
+      if (!isFinite(d) || d <= step + 7) {
+        for (let b = 0; b < this.balloons.length; b += 1) {
+          if (this.balloons[b].id === target.id) {
+            this.freeBalloon(this.balloons[b])
+            this.balloons.splice(b, 1)
+            this.money += 10
+            break
+          }
+        }
+        this.freeProjectile(projectile)
+        this.projectiles.splice(i, 1)
+      } else if (d > 0) {
+        projectile.x += (dx / d) * step
+        projectile.y += (dy / d) * step
+        this.updateProjectileView(projectile)
+      }
+    }
+
+    if (this.spawnLeft === 0 && this.balloons.length === 0 && this.projectiles.length === 0) {
+      this.waveActive = false
+      this.paused = false
+      this.waveCleared = true
+      this.round += 1
+      this.money += 40
+    }
+  },
+
+  updateUi(force) {
+    const hud = this.lives + '|' + this.money + '|' + this.round
+    if (force || hud !== this.lastHud) {
+      this.lastHud = hud
+      setText(this.livesText, '♥ ' + this.lives)
+      setText(this.moneyText, '$' + this.money)
+      setText(this.roundText, 'ROUND ' + this.round)
+    }
+
+    let action = 'START'
+    let sub = 'WAVE CONTROL'
+    let color = 0x26734a
+    if (this.gameOver) {
+      action = 'RETRY'
+      color = 0x9b4545
+    } else if (this.waveActive && this.paused) {
+      action = 'RESUME'
+      sub = 'GAME PAUSED'
+    } else if (this.waveActive) {
+      action = 'PAUSE'
+      sub = 'IN PROGRESS'
+    } else if (this.waveCleared) {
+      action = 'NEXT ROUND'
+    }
+    const footer = action + '|' + sub + '|' + color + '|' + this.mode
+    if (force || footer !== this.lastFooter) {
+      this.lastFooter = footer
+      setText(this.waveButton.titleText, action)
+      setText(this.waveButton.subtitleText, sub)
+      this.waveButton.bg.setProperty(prop.MORE, { color })
+      setText(this.menuButton.titleText, this.mode === 'placing' ? 'CANCEL' : 'MONKEYS')
+      setText(this.menuButton.subtitleText, this.mode === 'placing' ? 'BACK' : 'TOWERS')
+      this.menuButton.bg.setProperty(prop.MORE, { color: this.mode === 'placing' ? 0x8d4141 : 0x235a83 })
+    }
+
+    if (force || this.lastStatusState !== this.gameOver) {
+      this.lastStatusState = this.gameOver
+      setVisible(this.statusPanel, this.gameOver)
+      setVisible(this.statusTitle, this.gameOver)
+      setVisible(this.statusLine, this.gameOver)
+      if (this.gameOver) {
+        setText(this.statusTitle, 'GAME OVER')
+        setText(this.statusLine, 'Tap RETRY to start again.')
+      }
+    }
+
+    const hintVisible = this.mode === 'placing' && !!this.placingType
+    if (force || hintVisible !== this.lastPlaceHintVisible) {
+      this.lastPlaceHintVisible = hintVisible
+      setVisible(this.placeHint, hintVisible)
+      if (hintVisible) setText(this.placeHint, 'TAP BLACK GROUND TO PLACE ' + this.placingType.short)
+    }
+
+    // Show a compact round-cleared banner without drawing anything on canvas.
+    this.setRoundClearedVisible(this.waveCleared && !this.gameOver)
+  },
+
+  setRoundClearedVisible(visible) {
+    if (!visible && !this.roundClearedPanel) return
+    if (this.lastRoundClearedVisible === visible) return
+    this.lastRoundClearedVisible = visible
+    if (!this.roundClearedPanel) {
+      this.roundClearedPanel = createRootRect(84, 58, 306, 96, 0x183d2b, false)
+      this.roundClearedPanel.setEnable(false)
+      this.roundClearedTitle = createRootText(107, 72, 260, 26, 'ROUND CLEARED!', 19, 0xb2f3ba, false)
+      this.roundClearedTitle.setEnable(false)
+      this.roundClearedBonus = createRootText(108, 102, 240, 22, '+$40 BONUS', 14, 0xffffff, false)
+      this.roundClearedBonus.setEnable(false)
+    }
+    setVisible(this.roundClearedPanel, visible)
+    setVisible(this.roundClearedTitle, visible)
+    setVisible(this.roundClearedBonus, visible)
+  }
+})
