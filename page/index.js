@@ -53,6 +53,10 @@ function distanceToSegment(px, py, ax, ay, bx, by) {
   return distance(px, py, ax + dx * t, ay + dy * t)
 }
 
+function normaliseAngle(angle) {
+  return (angle % 360 + 360) % 360
+}
+
 function decodeBase64(value) {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
   const output = new Uint8Array(Math.floor(value.length * 3 / 4))
@@ -880,11 +884,13 @@ Page({
     const isTack = tower.type === 'tack'
     if (!isTack && !target) return false
 
-    // Zepp IMG angle 0 points upwards. Positive angles rotate clockwise.
-    const angle = isTack
-      ? directionIndex * 45
-      : (Math.atan2(target.x - tower.x, tower.y - target.y) * 180 / Math.PI + 360) % 360
-    const radians = angle * Math.PI / 180
+    // Directions are measured clockwise from up. The projectile artwork
+    // itself points right, so rotate it by heading - 90 degrees.
+    const heading = isTack
+      ? directionIndex
+      : normaliseAngle(Math.atan2(target.x - tower.x, tower.y - target.y) * 180 / Math.PI)
+    const angle = normaliseAngle(heading - 90)
+    const radians = heading * Math.PI / 180
     const directionX = Math.sin(radians)
     const directionY = -Math.cos(radians)
     const launchRadius = isTack ? 14 : 12
@@ -973,7 +979,10 @@ Page({
     if (!tower || !target || tower.type !== 'dart') return
     const dx = target.x - tower.x
     const dy = target.y - tower.y
-    const desired = (Math.atan2(dx, -dy) * 180 / Math.PI + 360) % 360
+    const desiredHeading = normaliseAngle(Math.atan2(dx, -dy) * 180 / Math.PI)
+    // The Dart Monkey artwork starts facing down (180 degrees), so the
+    // widget rotation is the desired heading minus that starting direction.
+    const desired = normaliseAngle(desiredHeading - 180)
     const current = isFinite(tower.angle) ? tower.angle : 0
     const difference = ((desired - current + 540) % 360) - 180
     const turn = Math.min(Math.abs(difference), 720 * dt)
@@ -1225,7 +1234,9 @@ Page({
         this.freeProjectile(projectile)
         this.projectiles.splice(i, 1)
       } else if (d > 0) {
-        projectile.angle = (Math.atan2(dx, -dy) * 180 / Math.PI + 360) % 360
+        // Dart artwork starts facing right (90 degrees).
+        const desiredHeading = normaliseAngle(Math.atan2(dx, -dy) * 180 / Math.PI)
+        projectile.angle = normaliseAngle(desiredHeading - 90)
         projectile.x += (dx / d) * step
         projectile.y += (dy / d) * step
         this.updateProjectileView(projectile)
