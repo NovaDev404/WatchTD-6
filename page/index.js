@@ -21,11 +21,11 @@ const MAP_CONTENT_W = MAP_WIDTH
 const MIN_ZOOM = 0.75
 const MAX_ZOOM = 1.55
 const MAX_BALLOON_VIEWS = 20
-const MAX_PROJECTILE_VIEWS = 16
+const MAX_PROJECTILE_VIEWS = MAX_TOWERS * 8
 const MAX_TOWERS = 20
 const TOWER_TYPES = [
-  { id: 'dart', name: 'DART MONKEY', short: 'DART', price: 200, range: 142, reload: 0.62, image: 'tower_dart.png' },
-  { id: 'tack', name: 'TACK TOWER', short: 'TACK', price: 280, range: 105, reload: 0.88, image: 'tower_tack.png' }
+  { id: 'dart', name: 'DART MONKEY', short: 'DART', price: 200, range: 142, reload: 0.62, image: 'dart_monkey.png', projectile: 'dart.png' },
+  { id: 'tack', name: 'TACK SHOOTER', short: 'TACK', price: 280, range: 105, reload: 0.88, image: 'tack_shooter.png', projectile: 'tack.png' }
 ]
 const BALLOON_IMAGES = ['balloon_red.png', 'balloon_blue.png', 'balloon_green.png', 'balloon_yellow.png']
 const BALLOON_COLOURS = [0xef4444, 0x3986f4, 0x27b86b, 0xf0c43c]
@@ -42,6 +42,15 @@ function distance(ax, ay, bx, by) {
   const dx = ax - bx
   const dy = ay - by
   return Math.sqrt(dx * dx + dy * dy)
+}
+
+function distanceToSegment(px, py, ax, ay, bx, by) {
+  const dx = bx - ax
+  const dy = by - ay
+  const lengthSquared = dx * dx + dy * dy
+  if (lengthSquared <= 0.000001) return distance(px, py, ax, ay)
+  const t = clamp(((px - ax) * dx + (py - ay) * dy) / lengthSquared, 0, 1)
+  return distance(px, py, ax + dx * t, ay + dy * t)
 }
 
 function decodeBase64(value) {
@@ -367,19 +376,9 @@ Page({
       this.balloonViews.push({ widget: view, balloonId: 0 })
     }
 
-    for (let i = 0; i < MAX_PROJECTILE_VIEWS; i += 1) {
-      const view = this.mapContainer.createWidget(widget.IMG, {
-        x: MAP_LEFT_PAD,
-        y: 0,
-        w: 12,
-        h: 12,
-        src: 'projectile.png',
-        auto_scale: true
-      })
-      view.setProperty(prop.VISIBLE, false)
-      view.setEnable(false)
-      this.projectileViews.push({ widget: view, projectileId: 0 })
-    }
+    // Projectile widgets are created lazily as shots are fired, up to the
+    // maximum needed for eight simultaneous tacks per tower.
+
 
     // A translucent filled range disk indicates the currently selected tower.
     this.selectionCircle = this.rangeOverlay.createWidget(widget.CIRCLE, {
@@ -707,6 +706,7 @@ Page({
       x: worldX,
       y: worldY,
       cooldown: 0,
+      angle: 0,
       view
     }
     this.towers.push(tower)
@@ -875,7 +875,19 @@ Page({
     }
   },
 
-  createProjectile(tower, target) {
+  createProjectile(tower, target, directionIndex) {
+    const isTack = tower.type === 'tack'
+    if (!isTack && !target) return false
+
+    // Zepp IMG angle 0 points upwards. Positive angles rotate clockwise.
+    const angle = isTack
+      ? directionIndex * 45
+      : (Math.atan2(target.x - tower.x, tower.y - target.y) * 180 / Math.PI + 360) % 360
+    const radians = angle * Math.PI / 180
+    const directionX = Math.sin(radians)
+    const directionY = -Math.cos(radians)
+    const launchRadius = isTack ? 14 : 12
+
     let slot = -1
     for (let i = 0; i < this.projectileViews.length; i += 1) {
       if (this.projectileViews[i].projectileId === 0) {
@@ -883,18 +895,58 @@ Page({
         break
       }
     }
-    if (slot < 0) return
+
+    // Grow the pool only when a new projectile is needed. This avoids
+    // creating 160 hidden image widgets when the game first opens.
+    if (slot < 0 && this.projectileViews.length < MAX_PROJECTILE_VIEWS) {
+      const view = this.mapContainer.createWidget(widget.IMG, {
+        x: 0,
+        y: 0,
+        w: 12,
+        h: 12,
+        src: tower.projectile,
+        auto_scale: true
+      })
+      view.setProperty(prop.VISIBLE, false)
+      view.setEnable(false)
+      this.projectileViews.push({ widget: view, projectileId: 0 })
+      slot = this.projectileViews.length - 1
+    }
+    if (slot < 0) return false
+
     const id = this.nextProjectileId++
-    this.projectileViews[slot].projectileId = id
-    this.projectileViews[slot].widget.setProperty(prop.VISIBLE, true)
+    const slotView = this.projectileViews[slot]
+    slotView.projectileId = id
+    slotView.widget.setProperty(prop.MORE, {
+      src: tower.projectile,
+      angle,
+      center_x: 6,
+      center_y: 6
+    })
+    slotView.widget.setProperty(prop.VISIBLE, true)
+
     this.projectiles.push({
       id,
-      x: tower.x,
-      y: tower.y - 12,
-      targetId: target.id,
-      speed: tower.type === 'tack' ? 330 : 390,
+      kind: isTack ? 'tack' : 'dart',
+      x: tower.x + directionX * launchRadius,
+      y: tower.y + directionY * launchRadius,
+      targetId: isTack ? 0 : target.id,
+      speed: isTack ? 330 : 390,
+      vx: directionX,
+      vy: directionY,
+      angle,
+      travelled: 0,
+      maxDistance: isTack ? Math.max(0, TOWER_TYPES[1].range - launchRadius) : 0,
       viewSlot: slot
     })
+    return true
+  },
+
+  createTackSalvo(tower) {
+    // Eight launch points, evenly spaced around the Tack Shooter.
+    for (let i = 0; i < 8; i += 1) {
+      this.createProjectile(tower, null, i * 45)
+    }
   },
 
   freeProjectile(projectile) {
@@ -916,10 +968,29 @@ Page({
     return point
   },
 
+  aimTowerAt(tower, target, dt) {
+    if (!tower || !target || tower.type !== 'dart') return
+    const dx = target.x - tower.x
+    const dy = target.y - tower.y
+    const desired = (Math.atan2(dx, -dy) * 180 / Math.PI + 360) % 360
+    const current = isFinite(tower.angle) ? tower.angle : 0
+    const difference = ((desired - current + 540) % 360) - 180
+    const turn = Math.min(Math.abs(difference), 720 * dt)
+    if (turn > 0.05) {
+      tower.angle = (current + (difference < 0 ? -turn : turn) + 360) % 360
+      this.updateTowerView(tower)
+    }
+  },
+
   updateTowerView(tower) {
     if (!tower || !tower.view) return
     const p = this.worldToContainer(tower.x, tower.y)
     setWidgetGeometry(tower.view, p.x - this.scrollX - 24 * this.zoom, p.y - this.scrollY - 26 * this.zoom, 48 * this.zoom, 52 * this.zoom)
+    tower.view.setProperty(prop.MORE, {
+      angle: tower.type === 'dart' ? tower.angle : 0,
+      center_x: 24 * this.zoom,
+      center_y: 26 * this.zoom
+    })
   },
 
   updateBalloonView(balloon) {
@@ -941,6 +1012,11 @@ Page({
     if (!slot || slot.projectileId !== projectile.id) return
     const p = this.worldToContainer(projectile.x, projectile.y)
     setWidgetGeometry(slot.widget, p.x - this.scrollX - 6 * this.zoom, p.y - this.scrollY - 6 * this.zoom, 12 * this.zoom, 12 * this.zoom)
+    slot.widget.setProperty(prop.MORE, {
+      angle: projectile.angle || 0,
+      center_x: 6 * this.zoom,
+      center_y: 6 * this.zoom
+    })
   },
 
   updateAllActorViews() {
@@ -1050,10 +1126,10 @@ Page({
       for (let i = 0; i < this.towers.length; i += 1) {
         const tower = this.towers[i]
         tower.cooldown -= dt
-        if (tower.cooldown > 0) continue
         const type = TOWER_TYPES[tower.type === 'tack' ? 1 : 0]
         let target = null
         let bestDistance = type.range
+
         for (let b = 0; b < this.balloons.length; b += 1) {
           const balloon = this.balloons[b]
           if (balloon.hidden) continue
@@ -1063,15 +1139,62 @@ Page({
             target = balloon
           }
         }
-        if (target) {
-          tower.cooldown = type.reload
-          this.createProjectile(tower, target)
-        }
+
+        if (!target) continue
+        if (tower.type === 'dart') this.aimTowerAt(tower, target, dt)
+        if (tower.cooldown > 0) continue
+
+        tower.cooldown = type.reload
+        if (tower.type === 'tack') this.createTackSalvo(tower)
+        else this.createProjectile(tower, target)
       }
     }
 
     for (let i = this.projectiles.length - 1; i >= 0; i -= 1) {
       const projectile = this.projectiles[i]
+
+      if (projectile.kind === 'tack') {
+        const step = projectile.speed * dt
+        const oldX = projectile.x
+        const oldY = projectile.y
+        projectile.x += projectile.vx * step
+        projectile.y += projectile.vy * step
+        projectile.travelled += step
+
+        // A tack pops the first balloon it crosses, rather than homing onto
+        // one target. Segment testing prevents fast tacks skipping balloons.
+        let hitIndex = -1
+        let closestHit = Infinity
+        for (let b = 0; b < this.balloons.length; b += 1) {
+          const balloon = this.balloons[b]
+          if (balloon.hidden) continue
+          const hitDistance = distanceToSegment(
+            balloon.x, balloon.y,
+            oldX, oldY,
+            projectile.x, projectile.y
+          )
+          if (hitDistance <= 15 && hitDistance < closestHit) {
+            closestHit = hitDistance
+            hitIndex = b
+          }
+        }
+
+        if (hitIndex >= 0) {
+          const balloon = this.balloons[hitIndex]
+          this.freeBalloon(balloon)
+          this.balloons.splice(hitIndex, 1)
+          this.money += 10
+          this.freeProjectile(projectile)
+          this.projectiles.splice(i, 1)
+        } else if (projectile.travelled >= projectile.maxDistance) {
+          this.freeProjectile(projectile)
+          this.projectiles.splice(i, 1)
+        } else {
+          this.updateProjectileView(projectile)
+        }
+        continue
+      }
+
       let target = null
       for (let b = 0; b < this.balloons.length; b += 1) {
         if (this.balloons[b].id === projectile.targetId) {
@@ -1101,6 +1224,7 @@ Page({
         this.freeProjectile(projectile)
         this.projectiles.splice(i, 1)
       } else if (d > 0) {
+        projectile.angle = (Math.atan2(dx, -dy) * 180 / Math.PI + 360) % 360
         projectile.x += (dx / d) * step
         projectile.y += (dy / d) * step
         this.updateProjectileView(projectile)
