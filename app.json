@@ -6,7 +6,7 @@
     "appType": "app",
     "icon": "icon.png",
     "version": {
-      "code": 4,
+      "code": 5,
       "name": "1.0.3"
     },
     "vender": "Jonathan",
