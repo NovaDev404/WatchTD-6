@@ -422,7 +422,7 @@ Page({
       pos_x: 0,
       pos_y: 0,
       z_index: 3,
-      modal: 1
+      modal: 0
     })
     this.menuList.setProperty(prop.VISIBLE, false)
 
