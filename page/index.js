@@ -10,7 +10,7 @@ import { setPageBrightTime, resetPageBrightTime, pauseDropWristScreenOff, resetD
 import { onGesture, offGesture, GESTURE_RIGHT } from '@zos/interaction'
 import { exit } from '@zos/router'
 import { MAP_WIDTH, MAP_HEIGHT, COLLISION_CELL_SIZE, COLLISION_COLS, COLLISION_ROWS, COLLISION_RLE_BASE64, MAP_ROUTE_REVEAL_X, MAP_ROUTE } from './map-data'
-import GAME_MAP from '../map.json'
+import GAME_MAP from './game-map-data'
 
 const SCREEN_W = 390
 const SCREEN_H = 450
