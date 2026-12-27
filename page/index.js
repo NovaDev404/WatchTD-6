@@ -1330,7 +1330,7 @@ Page({
 
         if (hitIndex >= 0) {
           const balloon = this.balloons[hitIndex]
-          if (this.popBalloon(balloon, getMonkeyDefinition(tower.type).damage)) {
+          if (this.popBalloon(balloon, getMonkeyDefinition(projectile.towerType).damage)) {
             this.freeBalloon(balloon)
             this.balloons.splice(hitIndex, 1)
           }
