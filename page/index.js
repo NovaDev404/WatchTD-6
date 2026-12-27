@@ -7,6 +7,7 @@ import {
   setStatusBarVisible
 } from '@zos/ui'
 import { setPageBrightTime, resetPageBrightTime, pauseDropWristScreenOff, resetDropWristScreenOff } from '@zos/display'
+import { onGesture, offGesture, GESTURE_RIGHT } from '@zos/interaction'
 import { MAP_WIDTH, MAP_HEIGHT, COLLISION_CELL_SIZE, COLLISION_COLS, COLLISION_ROWS, COLLISION_RLE_BASE64, MAP_ROUTE_REVEAL_X, MAP_ROUTE } from './map-data'
 
 const SCREEN_W = 390
@@ -210,6 +211,24 @@ Page({
     this.lastStatusState = null
     this.lastPlaceHintVisible = null
     this.lastRoundClearedVisible = null
+
+    // Consume only the system right-swipe gesture so it cannot navigate
+    // away from the game. All other system gestures retain their defaults.
+    this.gestureListenerRegistered = false
+    try {
+      onGesture({
+        callback: (gesture) => {
+          if (gesture === GESTURE_RIGHT) {
+            console.log('Blocked right-swipe navigation')
+            return true
+          }
+          return false
+        }
+      })
+      this.gestureListenerRegistered = true
+    } catch (error) {
+      console.log('Right-swipe guard registration failed:', error)
+    }
   },
 
   build() {
@@ -300,6 +319,15 @@ Page({
   },
 
   onDestroy() {
+    if (this.gestureListenerRegistered) {
+      try {
+        offGesture()
+      } catch (error) {
+        console.log('Right-swipe guard cleanup failed:', error)
+      }
+      this.gestureListenerRegistered = false
+    }
+
     if (this.timer !== null) {
       clearInterval(this.timer)
       this.timer = null
