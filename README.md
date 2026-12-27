@@ -1,13 +1,13 @@
 # WatchTD 6
 
-A small tower-defence game for the **Amazfit Bip 6**, built with **Zepp OS 3.0**.
+A small tower-defence game for the **Amazfit Bip 6**, built for **Zepp OS 5.0 / API_LEVEL 4.2**.
 
 <details>
 <summary>Project status</summary>
 
-- App version: **1.2.1** (version code **9**)
+- App version: **1.3.0** (version code **10**)
 - Target: Amazfit Bip 6
-- Runtime: Zepp OS 3.0
+- Runtime: Zepp OS 5.0, API_LEVEL 4.2 (Amazfit Bip 6)
 - This is an independent tower-defence project, not an official Bloons TD 6 port.
 
 </details>
@@ -59,12 +59,12 @@ All level gameplay data lives in the root `map.json`. You can change the level w
 
 - `settings`: starting money/lives, base balloon speed, default spawn interval, actor limits, projectile speeds and hit radii.
 - `balloons`: each balloon's image, speed multiplier, inner balloon, cash earned for each layer popped and lives lost if it escapes.
-- `waves`: waves in order. Each wave has a spawn interval, speed multiplier, completion reward and an ordered list of balloon groups. Groups spawn in the exact order they appear; each group's `count` repeats that balloon type.
-- `progression.endless`: scaling applied after the 20 authored waves, including balloon counts, speed, reward and minimum spawn interval.
+- `waves`: waves in order. Each wave has a spawn interval, speed multiplier, completion reward and an ordered list of balloon groups. Each group begins at `startTimeSeconds` and emits its `count` Bloons evenly across `durationSeconds`; overlapping groups are scheduled concurrently.
+- `progression.endless`: scaling applied after the 16 authored waves, including balloon counts, speed, reward and minimum spawn interval.
 
 For example, a blue balloon has `inside: "red"`. The first hit awards the blue balloon's `cashPerPop` and changes it into a red balloon at the same position. The next hit awards the red balloon's reward and removes it. Green contains blue, and yellow contains green, so their full layers are popped one at a time.
 
-A wave's `speedMultiplier` multiplies the balloon type's own `speedMultiplier` and the global `baseBalloonSpeed`. Its `reward` is paid once when every balloon in that wave has either been popped or escaped. The current wave's spawn sequence, speed and reward are read from this file.
+A wave's `speedMultiplier` multiplies the balloon type's own `speedMultiplier` and the global `baseBalloonSpeed`. Each group's `durationSeconds` is its total spawn window, divided evenly across its `count`; groups can overlap based on `startTimeSeconds`. Its `reward` is paid once when every balloon in that wave has either been popped or escaped. The current wave's spawn schedule, speed and reward are read from this file.
 
 ## Map assets
 
@@ -138,7 +138,7 @@ The watch decodes the generated collision lookup at runtime. It does not decode 
 
 ## Build and preview
 
-Requirements: Node.js and the Zepp OS Zeus CLI dependency.
+Requirements: Node.js 22 or newer and Zeus CLI 1.10.3 or newer.
 
 ```sh
 npm install
@@ -146,7 +146,7 @@ npm run build
 npm run preview
 ```
 
-The build script regenerates `page/map-data.js` from the collision mask before running Zeus.
+The build script regenerates `page/map-data.js` from the collision mask before running Zeus. The Bip 6 supports Zepp OS 5.0 and API_LEVEL 4.2; the app's runtime minimum, compatibility and target versions are set to `4.2.0`.
 
 To preview locally with the Zeus CLI, you can also run:
 
