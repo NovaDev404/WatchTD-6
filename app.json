@@ -6,8 +6,8 @@
     "appType": "app",
     "icon": "icon.png",
     "version": {
-      "code": 7,
-      "name": "1.1.1"
+      "code": 8,
+      "name": "1.2.0"
     },
     "vender": "Jonathan",
     "description": "A tiny tower defence game for Amazfit Bip 6"
