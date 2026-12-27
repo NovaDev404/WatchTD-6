@@ -180,6 +180,7 @@ Page({
     this.projectileViews = []
     this.towerViews = []
     this.selectionCircle = null
+    this.rangeOverlay = null
     this.mapGutter = null
     this.uiOverlay = null
     this.menuCards = []
@@ -235,8 +236,8 @@ Page({
       return
     }
 
-    // The only map-rendering widget: a native image inside a native scrolling
-    // container. The watch compositor handles all map panning.
+    // The map is a native image in a clipped viewport. App-managed offsets
+    // provide deterministic two-axis panning and exact image-sized bounds.
     this.mapContainer = createWidget(widget.VIEW_CONTAINER, {
       x: 0,
       y: VIEW_Y,
@@ -250,16 +251,28 @@ Page({
       z_index: 0
     })
 
-    // Fixed screen-space overlay above the scrolling map. Tower picker widgets
-    // live here so they cannot be buried by the VIEW_CONTAINER compositor.
+    // Fixed viewport for tower-range graphics. It deliberately lives outside
+    // mapContainer so its circle bounds can never change the map's scroll area.
+    this.rangeOverlay = createWidget(widget.VIEW_CONTAINER, {
+      x: 0,
+      y: VIEW_Y,
+      w: SCREEN_W,
+      h: VIEW_H,
+      scroll_enable: 0,
+      z_index: 1,
+      modal: 0
+    })
+
+    // Screen-space UI chrome. A modal container prevents map touches leaking
+    // through the menu when it is displayed.
     this.uiOverlay = createWidget(widget.VIEW_CONTAINER, {
       x: 0,
       y: 0,
       w: SCREEN_W,
       h: SCREEN_H,
       scroll_enable: 0,
-      z_index: 1,
-      modal: 0
+      z_index: 2,
+      modal: 1
     })
 
     this.mapImage = this.mapContainer.createWidget(widget.IMG, {
@@ -278,8 +291,8 @@ Page({
     this.updateAllActorViews()
     this.updateUi(true)
 
-    // Tap events are attached to the map image. A drag is left to the native
-    // VIEW_CONTAINER; only a short press-release is treated as a map tap.
+    // Tap and drag events are attached to the map image; map panning is
+    // implemented in onMapMove because mapContainer scrolling is disabled.
     this.mapImage.addEventListener(event.CLICK_DOWN, (info) => this.onMapDown(info))
     this.mapImage.addEventListener(event.MOVE, (info) => this.onMapMove(info))
     this.mapImage.addEventListener(event.CLICK_UP, (info) => this.onMapUp(info))
@@ -343,10 +356,10 @@ Page({
     }
 
     // A translucent filled range disk indicates the currently selected tower.
-    this.selectionCircle = this.mapContainer.createWidget(widget.CIRCLE, {
-      // Keep the hidden widget's initial bounds inside the image.
-      center_x: MAP_WIDTH / 2,
-      center_y: MAP_HEIGHT / 2,
+    this.selectionCircle = this.rangeOverlay.createWidget(widget.CIRCLE, {
+      // Screen-local centre; this overlay never contributes to map bounds.
+      center_x: SCREEN_W / 2,
+      center_y: VIEW_H / 2,
       radius: 1,
       color: 0x9be15d,
       alpha: 38
@@ -399,7 +412,7 @@ Page({
     this.menuCloseText = this.createOverlayText(322, 15, 56, 34, 'CLOSE', 13, 0xffffff, false)
     this.menuCloseText.setEnable(false)
 
-    this.menuList = this.uiOverlay.createWidget(widget.VIEW_CONTAINER, {
+    this.menuList = createWidget(widget.VIEW_CONTAINER, {
       x: 0,
       y: 68,
       w: SCREEN_W,
@@ -407,7 +420,9 @@ Page({
       scroll_enable: 1,
       bounce: 0,
       pos_x: 0,
-      pos_y: 0
+      pos_y: 0,
+      z_index: 3,
+      modal: 1
     })
     this.menuList.setProperty(prop.VISIBLE, false)
 
@@ -488,14 +503,8 @@ Page({
   },
 
   readMapScroll() {
-    if (!this.mapContainer) return
-    try {
-      const properties = this.mapContainer.getProperty(prop.MORE, {})
-      if (properties && isFinite(properties.pos_x)) this.scrollX = properties.pos_x
-      if (properties && isFinite(properties.pos_y)) this.scrollY = properties.pos_y
-    } catch (error) {
-      // Keep the last known offsets if the firmware does not expose MORE.
-    }
+    // Native scrolling is disabled for the map. These app-managed values are
+    // the sole source of truth; reading MORE can return stale widget geometry.
     this.clampMapScroll()
   },
 
@@ -597,7 +606,7 @@ Page({
 
     // Positive pos_x/pos_y mean further into the map. Dragging left/up
     // therefore increases the offset, making the map follow the finger.
-    const dx = this.scrollTap.lastX - x
+    const dx = x - this.scrollTap.lastX
     const dy = this.scrollTap.lastY - y
 
     if (dx !== 0 || dy !== 0) {
@@ -607,6 +616,7 @@ Page({
         pos_x: Math.round(this.scrollX),
         pos_y: Math.round(this.scrollY)
       })
+      this.updateSelectionOverlay()
     }
 
     this.scrollTap.lastX = x
@@ -702,8 +712,8 @@ Page({
     const centre = this.worldToContainer(tower.x, tower.y)
     const type = TOWER_TYPES[tower.type === 'tack' ? 1 : 0]
     this.selectionCircle.setProperty(prop.MORE, {
-      center_x: centre.x,
-      center_y: centre.y,
+      center_x: centre.x - this.scrollX,
+      center_y: centre.y - this.scrollY,
       radius: type.range * this.zoom,
       color: 0x9be15d,
       alpha: 38
