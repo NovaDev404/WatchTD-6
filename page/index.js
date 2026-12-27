@@ -1163,15 +1163,22 @@ Page({
     // composition using the progression values stored in map.json.
     const extra = round - waves.length
     const endless = GAME_MAP.progression.endless
+    const spawnInterval = Math.max(endless.minimumSpawnInterval,
+      (base.spawnInterval || GAME_MAP.settings.spawnInterval) - extra * endless.spawnIntervalDecrease)
     return {
-      spawnInterval: Math.max(endless.minimumSpawnInterval,
-        (base.spawnInterval || GAME_MAP.settings.spawnInterval) - extra * endless.spawnIntervalDecrease),
+      spawnInterval,
       speedMultiplier: base.speedMultiplier + extra * endless.speedIncreasePerWave,
       reward: base.reward + extra * endless.rewardIncreasePerWave,
-      spawns: base.spawns.map((entry) => ({
-        type: entry.type,
-        count: Math.max(1, Math.round(entry.count * Math.pow(endless.balloonCountMultiplier, extra)))
-      }))
+      spawns: base.spawns.map((entry) => {
+        const count = Math.max(1, Math.round(entry.count * Math.pow(endless.balloonCountMultiplier, extra)))
+        return {
+          type: entry.type,
+          count,
+          startTimeSeconds: entry.startTimeSeconds || 0,
+          // Endless rounds use their scaled interval for every group.
+          durationSeconds: count * spawnInterval
+        }
+      })
     }
   },
 
@@ -1184,11 +1191,30 @@ Page({
 
     this.currentWave = wave
     this.spawnQueue = []
+    let sequence = 0
     for (let i = 0; i < wave.spawns.length; i += 1) {
       const entry = wave.spawns[i]
-      if (!GAME_MAP.balloons[entry.type] || entry.count <= 0) continue
-      for (let n = 0; n < entry.count; n += 1) this.spawnQueue.push(entry.type)
+      const count = Math.max(0, Math.floor(entry.count || 0))
+      if (!GAME_MAP.balloons[entry.type] || count <= 0) continue
+
+      const startTime = Math.max(0, Number(entry.startTimeSeconds) || 0)
+      const duration = Number(entry.durationSeconds)
+      // durationSeconds is the total emission window for the group. Divide
+      // by count so the first balloon spawns at startTime and the group
+      // finishes after count evenly spaced spawn opportunities.
+      const interval = isFinite(duration) && duration > 0
+        ? duration / count
+        : (wave.spawnInterval || GAME_MAP.settings.spawnInterval)
+
+      for (let n = 0; n < count; n += 1) {
+        this.spawnQueue.push({
+          type: entry.type,
+          spawnAt: startTime + n * interval,
+          sequence: sequence++
+        })
+      }
     }
+    this.spawnQueue.sort((a, b) => a.spawnAt - b.spawnAt || a.sequence - b.sequence)
     this.spawnIndex = 0
     this.spawnLeft = this.spawnQueue.length
     this.spawnClock = 0
@@ -1248,14 +1274,15 @@ Page({
     if (!this.waveActive || this.paused || this.gameOver) return
 
     this.spawnClock += dt
-    if (this.spawnIndex < this.spawnQueue.length &&
-        this.currentWave &&
-        this.spawnClock >= this.currentWave.spawnInterval) {
-      if (this.createBalloon(this.spawnQueue[this.spawnIndex])) {
-        this.spawnIndex += 1
-        this.spawnLeft = this.spawnQueue.length - this.spawnIndex
-        this.spawnClock = 0
-      }
+    // Process every spawn event whose scheduled time has arrived. If the
+    // pooled balloon widgets are full, leave the event queued and retry on
+    // the next tick rather than dropping or reordering a balloon.
+    while (this.spawnIndex < this.spawnQueue.length) {
+      const nextSpawn = this.spawnQueue[this.spawnIndex]
+      if (this.spawnClock < nextSpawn.spawnAt) break
+      if (!this.createBalloon(nextSpawn.type)) break
+      this.spawnIndex += 1
+      this.spawnLeft = this.spawnQueue.length - this.spawnIndex
     }
 
     for (let i = this.balloons.length - 1; i >= 0; i -= 1) {
@@ -1464,16 +1491,23 @@ Page({
 
   setRoundClearedVisible(visible) {
     if (!visible && !this.roundClearedPanel) return
-    if (this.lastRoundClearedVisible === visible) return
-    this.lastRoundClearedVisible = visible
     if (!this.roundClearedPanel) {
       this.roundClearedPanel = createRootRect(84, 58, 306, 96, 0x183d2b, false)
       this.roundClearedPanel.setEnable(false)
       this.roundClearedTitle = createRootText(107, 72, 260, 26, 'ROUND CLEARED!', 19, 0xb2f3ba, false)
       this.roundClearedTitle.setEnable(false)
-      this.roundClearedBonus = createRootText(108, 102, 240, 22, '+$40 BONUS', 14, 0xffffff, false)
+      this.roundClearedBonus = createRootText(108, 102, 240, 22, '+$0 BONUS', 14, 0xffffff, false)
       this.roundClearedBonus.setEnable(false)
     }
+
+    if (visible) {
+      const reward = this.currentWave ? Math.max(0, Number(this.currentWave.reward) || 0) : 0
+      setText(this.roundClearedBonus, '+
+}) + reward + ' BONUS')
+    }
+
+    if (this.lastRoundClearedVisible === visible) return
+    this.lastRoundClearedVisible = visible
     setVisible(this.roundClearedPanel, visible)
     setVisible(this.roundClearedTitle, visible)
     setVisible(this.roundClearedBonus, visible)
