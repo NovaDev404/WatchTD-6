@@ -21,8 +21,8 @@ const MAP_CONTENT_W = MAP_WIDTH
 const MIN_ZOOM = 0.75
 const MAX_ZOOM = 1.55
 const MAX_BALLOON_VIEWS = 20
-const MAX_PROJECTILE_VIEWS = MAX_TOWERS * 8
 const MAX_TOWERS = 20
+const MAX_PROJECTILE_VIEWS = MAX_TOWERS * 8
 const TOWER_TYPES = [
   { id: 'dart', name: 'DART MONKEY', short: 'DART', price: 200, range: 142, reload: 0.62, image: 'dart_monkey.png', projectile: 'dart.png' },
   { id: 'tack', name: 'TACK SHOOTER', short: 'TACK', price: 280, range: 105, reload: 0.88, image: 'tack_shooter.png', projectile: 'tack.png' }
