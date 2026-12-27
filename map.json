@@ -10,7 +10,8 @@
     "balloonHitRadius": 7,
     "tackHitRadius": 15,
     "maxTowers": 20,
-    "projectilesPerTower": 8
+    "projectilesPerTower": 8,
+    "rangeUnitPixels": 2.5
   },
   "balloons": {
     "red": {
