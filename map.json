@@ -8,7 +8,9 @@
     "dartProjectileSpeed": 390,
     "tackProjectileSpeed": 330,
     "balloonHitRadius": 7,
-    "tackHitRadius": 15
+    "tackHitRadius": 15,
+    "maxTowers": 20,
+    "projectilesPerTower": 8
   },
   "balloons": {
     "red": {
