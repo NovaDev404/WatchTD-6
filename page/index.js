@@ -22,8 +22,10 @@ const MAP_CONTENT_W = MAP_WIDTH
 const MIN_ZOOM = 0.75
 const MAX_ZOOM = 1.55
 const MAX_BALLOON_VIEWS = GAME_MAP.settings.maxBalloonViews
-// Bloon artwork is supplied as square (1:1) PNGs.
-const BALLOON_SPRITE_SIZE = 28
+// Bloon artwork is portrait-shaped (approximately 0.79:1), so render it
+// at its native aspect ratio instead of stretching it into a square.
+const BALLOON_SPRITE_HEIGHT = 28
+const BALLOON_SPRITE_WIDTH = 22
 const MAX_TOWERS = GAME_MAP.settings.maxTowers
 const MAX_PROJECTILE_VIEWS = MAX_TOWERS * GAME_MAP.settings.projectilesPerTower
 // Tower range is stored in BTD-style units. At the calibration zoom (1x),
@@ -387,8 +389,8 @@ Page({
       const view = this.mapContainer.createWidget(widget.IMG, {
         x: MAP_LEFT_PAD,
         y: 0,
-        w: BALLOON_SPRITE_SIZE,
-        h: BALLOON_SPRITE_SIZE,
+        w: BALLOON_SPRITE_WIDTH,
+        h: BALLOON_SPRITE_HEIGHT,
         src: GAME_MAP.balloons.red.image,
         auto_scale: true
       })
@@ -1109,12 +1111,13 @@ Page({
       return
     }
     const p = this.worldToContainer(balloon.x, balloon.y)
-    const halfSize = (BALLOON_SPRITE_SIZE / 2) * this.zoom
+    const halfWidth = (BALLOON_SPRITE_WIDTH / 2) * this.zoom
+    const halfHeight = (BALLOON_SPRITE_HEIGHT / 2) * this.zoom
     setWidgetGeometry(slot.widget,
-      p.x - this.scrollX - halfSize,
-      p.y - this.scrollY - halfSize,
-      BALLOON_SPRITE_SIZE * this.zoom,
-      BALLOON_SPRITE_SIZE * this.zoom)
+      p.x - this.scrollX - halfWidth,
+      p.y - this.scrollY - halfHeight,
+      BALLOON_SPRITE_WIDTH * this.zoom,
+      BALLOON_SPRITE_HEIGHT * this.zoom)
     slot.widget.setProperty(prop.VISIBLE, true)
   },
 
