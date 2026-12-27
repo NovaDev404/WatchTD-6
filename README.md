@@ -5,7 +5,7 @@ A small tower-defence game for the **Amazfit Bip 6**, built with **Zepp OS 3.0**
 <details>
 <summary>Project status</summary>
 
-- App version: **1.1.1** (version code **7**)
+- App version: **1.2.0** (version code **7**)
 - Target: Amazfit Bip 6
 - Runtime: Zepp OS 3.0
 - This is an independent tower-defence project, not an official Bloons TD 6 port.
