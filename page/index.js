@@ -10,6 +10,7 @@ import { setPageBrightTime, resetPageBrightTime, pauseDropWristScreenOff, resetD
 import { onGesture, offGesture, GESTURE_RIGHT } from '@zos/interaction'
 import { exit } from '@zos/router'
 import { MAP_WIDTH, MAP_HEIGHT, COLLISION_CELL_SIZE, COLLISION_COLS, COLLISION_ROWS, COLLISION_RLE_BASE64, MAP_ROUTE_REVEAL_X, MAP_ROUTE } from './map-data'
+import GAME_MAP from '../map.json'
 
 const SCREEN_W = 390
 const SCREEN_H = 450
@@ -20,7 +21,7 @@ const MAP_LEFT_PAD = 0
 const MAP_CONTENT_W = MAP_WIDTH
 const MIN_ZOOM = 0.75
 const MAX_ZOOM = 1.55
-const MAX_BALLOON_VIEWS = 20
+const MAX_BALLOON_VIEWS = GAME_MAP.settings.maxBalloonViews
 const MAX_TOWERS = 20
 const MAX_PROJECTILE_VIEWS = MAX_TOWERS * 8
 // Tower range is stored in BTD-style units. At the calibration zoom (1x),
@@ -34,8 +35,6 @@ const TOWER_TYPES = [
 function towerRangePx(type) {
   return type.rangeUnits * RANGE_UNIT_PX
 }
-const BALLOON_IMAGES = ['balloon_red.png', 'balloon_blue.png', 'balloon_green.png', 'balloon_yellow.png']
-const BALLOON_COLOURS = [0xef4444, 0x3986f4, 0x27b86b, 0xf0c43c]
 const TILE_WHITE_PATH = 0
 const TILE_BLACK_GROUND = 1
 const TILE_RED_FOLIAGE = 2
@@ -213,14 +212,17 @@ Page({
     this.menuOpen = false
     this.placingType = null
     this.selectedTower = -1
-    this.money = 650
-    this.lives = 50
+    this.money = GAME_MAP.settings.startingMoney
+    this.lives = GAME_MAP.settings.startingLives
     this.round = 1
     this.waveActive = false
     this.paused = false
     this.waveCleared = false
     this.spawnLeft = 0
     this.spawnClock = 0
+    this.spawnQueue = []
+    this.spawnIndex = 0
+    this.currentWave = null
     this.nextBalloonId = 1
     this.nextProjectileId = 1
     this.balloons = []
@@ -893,7 +895,13 @@ Page({
     this.updateUi(true)
   },
 
-  createBalloon() {
+  createBalloon(typeId) {
+    const definition = GAME_MAP.balloons[typeId]
+    if (!definition) {
+      console.log('Unknown balloon type:', typeId)
+      return false
+    }
+
     let slot = -1
     for (let i = 0; i < this.balloonViews.length; i += 1) {
       if (this.balloonViews[i].balloonId === 0) {
@@ -904,20 +912,39 @@ Page({
     if (slot < 0) return false
 
     const id = this.nextBalloonId++
-    const colourIndex = (this.round + this.spawnLeft) % BALLOON_COLOURS.length
     const slotView = this.balloonViews[slot]
     slotView.balloonId = id
-    slotView.widget.setProperty(prop.MORE, { src: BALLOON_IMAGES[colourIndex] })
+    slotView.widget.setProperty(prop.MORE, { src: definition.image })
     slotView.widget.setProperty(prop.VISIBLE, false)
     this.balloons.push({
       id,
+      typeId,
       distance: 0,
-      colour: BALLOON_COLOURS[colourIndex],
       viewSlot: slot,
       x: PATH_METRICS.points[0].x,
       y: PATH_METRICS.points[0].y,
       hidden: true
     })
+    return true
+  },
+
+  // Returns true when the entire balloon is destroyed. If it contains
+  // another balloon, the outer layer is paid out and the inner layer takes
+  // its place without changing its path position or tracking ID.
+  popBalloon(balloon) {
+    if (!balloon) return true
+    const definition = GAME_MAP.balloons[balloon.typeId]
+    if (!definition) return true
+
+    this.money += definition.cashPerPop
+    if (definition.inside) {
+      balloon.typeId = definition.inside
+      const inside = GAME_MAP.balloons[balloon.typeId]
+      const slot = this.balloonViews[balloon.viewSlot]
+      if (slot && inside) slot.widget.setProperty(prop.MORE, { src: inside.image })
+      this.updateBalloonView(balloon)
+      return false
+    }
     return true
   },
 
@@ -1110,26 +1137,65 @@ Page({
     this.startWave()
   },
 
+  getWaveDefinition(round) {
+    const waves = GAME_MAP.waves
+    const base = waves[Math.min(round - 1, waves.length - 1)]
+    if (!base) return null
+    if (round <= waves.length) return base
+
+    // After the authored waves, keep the game going by scaling the final
+    // composition using the progression values stored in map.json.
+    const extra = round - waves.length
+    const endless = GAME_MAP.progression.endless
+    return {
+      spawnInterval: Math.max(endless.minimumSpawnInterval,
+        base.spawnInterval - extra * endless.spawnIntervalDecrease),
+      speedMultiplier: base.speedMultiplier + extra * endless.speedIncreasePerWave,
+      reward: base.reward + extra * endless.rewardIncreasePerWave,
+      spawns: base.spawns.map((entry) => ({
+        type: entry.type,
+        count: Math.max(1, Math.round(entry.count * Math.pow(endless.balloonCountMultiplier, extra)))
+      }))
+    }
+  },
+
   startWave() {
-    this.waveActive = true
+    const wave = this.getWaveDefinition(this.round)
+    if (!wave) {
+      console.log('No wave definition available for round:', this.round)
+      return
+    }
+
+    this.currentWave = wave
+    this.spawnQueue = []
+    for (let i = 0; i < wave.spawns.length; i += 1) {
+      const entry = wave.spawns[i]
+      if (!GAME_MAP.balloons[entry.type] || entry.count <= 0) continue
+      for (let n = 0; n < entry.count; n += 1) this.spawnQueue.push(entry.type)
+    }
+    this.spawnIndex = 0
+    this.spawnLeft = this.spawnQueue.length
+    this.spawnClock = 0
+    this.waveActive = this.spawnLeft > 0
     this.paused = false
     this.waveCleared = false
-    this.spawnLeft = 8 + this.round * 2
-    this.spawnClock = 0
     this.updateUi(true)
   },
 
   resetGame() {
     for (let i = 0; i < this.balloons.length; i += 1) this.freeBalloon(this.balloons[i])
     for (let i = 0; i < this.projectiles.length; i += 1) this.freeProjectile(this.projectiles[i])
-    this.money = 650
-    this.lives = 50
+    this.money = GAME_MAP.settings.startingMoney
+    this.lives = GAME_MAP.settings.startingLives
     this.round = 1
     this.waveActive = false
     this.paused = false
     this.waveCleared = false
     this.spawnLeft = 0
     this.spawnClock = 0
+    this.spawnQueue = []
+    this.spawnIndex = 0
+    this.currentWave = null
     this.balloons = []
     this.projectiles = []
     for (let i = 0; i < this.towers.length; i += 1) {
@@ -1166,19 +1232,28 @@ Page({
     if (!this.waveActive || this.paused || this.gameOver) return
 
     this.spawnClock += dt
-    if (this.spawnLeft > 0 && this.spawnClock >= 0.82) {
-      this.spawnClock = 0
-      if (this.createBalloon()) this.spawnLeft -= 1
+    if (this.spawnIndex < this.spawnQueue.length &&
+        this.currentWave &&
+        this.spawnClock >= this.currentWave.spawnInterval) {
+      if (this.createBalloon(this.spawnQueue[this.spawnIndex])) {
+        this.spawnIndex += 1
+        this.spawnLeft = this.spawnQueue.length - this.spawnIndex
+        this.spawnClock = 0
+      }
     }
 
     for (let i = this.balloons.length - 1; i >= 0; i -= 1) {
       const balloon = this.balloons[i]
-      balloon.distance += (29 + this.round * 1.2) * dt
+      const definition = GAME_MAP.balloons[balloon.typeId]
+      const speed = GAME_MAP.settings.baseBalloonSpeed *
+        definition.speedMultiplier * this.currentWave.speedMultiplier
+      balloon.distance += speed * dt
       if (!isFinite(balloon.distance)) balloon.distance = 0
       if (balloon.distance >= PATH_METRICS.total) {
+        const escapedDefinition = GAME_MAP.balloons[balloon.typeId]
         this.freeBalloon(balloon)
         this.balloons.splice(i, 1)
-        this.lives -= 1
+        this.lives -= escapedDefinition ? escapedDefinition.leakDamage : 1
         if (this.lives <= 0) {
           this.lives = 0
           this.gameOver = true
@@ -1250,9 +1325,10 @@ Page({
 
         if (hitIndex >= 0) {
           const balloon = this.balloons[hitIndex]
-          this.freeBalloon(balloon)
-          this.balloons.splice(hitIndex, 1)
-          this.money += 10
+          if (this.popBalloon(balloon)) {
+            this.freeBalloon(balloon)
+            this.balloons.splice(hitIndex, 1)
+          }
           this.freeProjectile(projectile)
           this.projectiles.splice(i, 1)
         } else if (projectile.travelled >= projectile.maxDistance) {
@@ -1284,9 +1360,10 @@ Page({
       if (!isFinite(d) || d <= step + 7) {
         for (let b = 0; b < this.balloons.length; b += 1) {
           if (this.balloons[b].id === target.id) {
-            this.freeBalloon(this.balloons[b])
-            this.balloons.splice(b, 1)
-            this.money += 10
+            if (this.popBalloon(this.balloons[b])) {
+              this.freeBalloon(this.balloons[b])
+              this.balloons.splice(b, 1)
+            }
             break
           }
         }
@@ -1302,12 +1379,13 @@ Page({
       }
     }
 
-    if (this.spawnLeft === 0 && this.balloons.length === 0 && this.projectiles.length === 0) {
+    if (this.spawnLeft === 0 && this.balloons.length === 0 && this.projectiles.length === 0 &&
+        this.waveActive) {
       this.waveActive = false
       this.paused = false
       this.waveCleared = true
+      this.money += this.currentWave ? this.currentWave.reward : 0
       this.round += 1
-      this.money += 40
     }
   },
 
