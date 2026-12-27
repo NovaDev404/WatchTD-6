@@ -23,10 +23,17 @@ const MAX_ZOOM = 1.55
 const MAX_BALLOON_VIEWS = 20
 const MAX_TOWERS = 20
 const MAX_PROJECTILE_VIEWS = MAX_TOWERS * 8
+// Tower range is stored in BTD-style units. At the calibration zoom (1x),
+// one range unit equals 2.5 source-map pixels. The display scales with map zoom.
+const RANGE_UNIT_PX = 2.5
 const TOWER_TYPES = [
-  { id: 'dart', name: 'DART MONKEY', short: 'DART', price: 200, range: 142, reload: 0.62, image: 'dart_monkey.png', projectile: 'dart.png' },
-  { id: 'tack', name: 'TACK SHOOTER', short: 'TACK', price: 280, range: 105, reload: 0.88, image: 'tack_shooter.png', projectile: 'tack.png' }
+  { id: 'dart', name: 'DART MONKEY', short: 'DART', price: 200, rangeUnits: 32, reload: 0.62, image: 'dart_monkey.png', projectile: 'dart.png' },
+  { id: 'tack', name: 'TACK SHOOTER', short: 'TACK', price: 280, rangeUnits: 23, reload: 0.88, image: 'tack_shooter.png', projectile: 'tack.png' }
 ]
+
+function towerRangePx(type) {
+  return type.rangeUnits * RANGE_UNIT_PX
+}
 const BALLOON_IMAGES = ['balloon_red.png', 'balloon_blue.png', 'balloon_green.png', 'balloon_yellow.png']
 const BALLOON_COLOURS = [0xef4444, 0x3986f4, 0x27b86b, 0xf0c43c]
 const TILE_WHITE_PATH = 0
@@ -748,7 +755,7 @@ Page({
     this.selectionCircle.setProperty(prop.MORE, {
       center_x: centre.x - this.scrollX,
       center_y: centre.y - this.scrollY,
-      radius: type.range * this.zoom,
+      radius: towerRangePx(type) * this.zoom,
       color: 0x9be15d,
       alpha: 38
     })
@@ -943,7 +950,7 @@ Page({
       vy: directionY,
       angle,
       travelled: 0,
-      maxDistance: isTack ? Math.max(0, TOWER_TYPES[1].range - launchRadius) : 0,
+      maxDistance: isTack ? Math.max(0, towerRangePx(TOWER_TYPES[1]) - launchRadius) : 0,
       viewSlot: slot
     })
     return true
@@ -1138,7 +1145,7 @@ Page({
         tower.cooldown -= dt
         const type = TOWER_TYPES[tower.type === 'tack' ? 1 : 0]
         let target = null
-        let bestDistance = type.range
+        let bestDistance = towerRangePx(type)
 
         for (let b = 0; b < this.balloons.length; b += 1) {
           const balloon = this.balloons[b]
