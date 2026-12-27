@@ -182,6 +182,8 @@ Page({
     this.selectionCircle = null
     this.mapGutter = null
     this.uiOverlay = null
+    this.menuCards = []
+    this.menuList = null
 
     this.mode = 'game'
     this.menuOpen = false
@@ -368,6 +370,7 @@ Page({
   },
 
   createGameUi() {
+    // Main game HUD remains in screen coordinates above the map.
     this.headerBg = createRootRect(0, 0, SCREEN_W, VIEW_Y, 0x101b2c)
     this.titleText = createRootText(12, 4, 150, 23, 'WATCHTD 6', 17, 0xffffff)
     this.livesText = createRootText(14, 26, 90, 20, '♥ 50', 15, 0xff7777)
@@ -386,17 +389,78 @@ Page({
     this.placeHint = createRootText(10, 52, 370, 24, '', 13, 0xffffff, false)
     this.placeHint.setEnable(false)
 
-    // Tower-selection modal
-    this.menuPanel = this.createOverlayRect(15, 228, 360, 141, 0x15243a, false)
-    this.menuTitle = this.createOverlayText(29, 237, 265, 24, 'CHOOSE A TOWER', 17, 0xffffff, false)
-    this.menuClose = this.createOverlayText(338, 237, 28, 24, 'X', 19, 0xffaaaa, false)
-    this.menuDartBg = this.createOverlayRect(26, 276, 170, 78, 0x2d4961, false)
-    this.menuTackBg = this.createOverlayRect(200, 276, 164, 78, 0x2d4961, false)
-    this.menuDart = this.createOverlayText(37, 289, 150, 20, 'DART MONKEY', 14, 0xffffff, false)
-    this.menuDartPrice = this.createOverlayText(37, 318, 150, 22, '$200', 16, 0x9be1a8, false)
-    this.menuTack = this.createOverlayText(211, 289, 145, 20, 'TACK TOWER', 14, 0xffffff, false)
-    this.menuTackPrice = this.createOverlayText(211, 318, 145, 22, '$280', 16, 0x9be1a8, false)
-    this.menuHint = this.createOverlayText(26, 352, 340, 18, 'Tap a tower, then tap black ground.', 10, 0xd5e3ef, false)
+    // Full-screen tower catalogue. The list is independently scrollable and
+    // its cards are generated from TOWER_TYPES for easy future expansion.
+    this.menuScreenBg = this.createOverlayRect(0, 0, SCREEN_W, SCREEN_H, 0x0b1422, false)
+    this.menuHeaderBg = this.createOverlayRect(0, 0, SCREEN_W, 64, 0x14243a, false)
+    this.menuTitle = this.createOverlayText(18, 12, 250, 40, 'MONKEY TOWERS', 22, 0xffffff, false)
+    this.menuCloseBg = this.createOverlayRect(322, 10, 56, 44, 0x743b48, false)
+    this.menuCloseText = this.createOverlayText(322, 15, 56, 34, 'CLOSE', 13, 0xffffff, false)
+    this.menuCloseText.setEnable(false)
+
+    this.menuList = this.uiOverlay.createWidget(widget.VIEW_CONTAINER, {
+      x: 0,
+      y: 68,
+      w: SCREEN_W,
+      h: 326,
+      scroll_enable: 1,
+      bounce: 0,
+      pos_x: 0,
+      pos_y: 0
+    })
+    this.menuList.setProperty(prop.VISIBLE, false)
+
+    this.menuCards = []
+    const cardHeight = 88
+    const cardGap = 8
+    for (let i = 0; i < TOWER_TYPES.length; i += 1) {
+      const type = TOWER_TYPES[i]
+      const rowY = i * (cardHeight + cardGap) + 3
+      const cardBg = this.menuList.createWidget(widget.FILL_RECT, {
+        x: 14,
+        y: rowY,
+        w: 362,
+        h: cardHeight,
+        color: 0x263d56
+      })
+      const cardImage = this.menuList.createWidget(widget.IMG, {
+        x: 25,
+        y: rowY + 9,
+        w: 70,
+        h: 70,
+        src: type.image,
+        auto_scale: true
+      })
+      const cardName = this.menuList.createWidget(widget.TEXT, {
+        x: 108,
+        y: rowY + 17,
+        w: 245,
+        h: 25,
+        text: type.name,
+        text_size: 16,
+        color: 0xffffff
+      })
+      const cardPrice = this.menuList.createWidget(widget.TEXT, {
+        x: 108,
+        y: rowY + 48,
+        w: 245,
+        h: 22,
+        text: '$' + type.price,
+        text_size: 15,
+        color: 0x9be1a8
+      })
+
+      // Decorative children must not intercept the card's click.
+      cardImage.setEnable(false)
+      cardName.setEnable(false)
+      cardPrice.setEnable(false)
+      cardBg.addEventListener(event.CLICK_UP, () => this.chooseTower(i))
+      this.menuCards.push({ bg: cardBg, image: cardImage, name: cardName, price: cardPrice })
+    }
+
+    this.menuFooterBg = this.createOverlayRect(0, 402, SCREEN_W, 48, 0x14243a, false)
+    this.menuFeedback = this.createOverlayText(14, 408, 362, 34, 'SELECT A MONKEY', 13, 0xd5e3ef, false)
+    this.menuFeedback.setEnable(false)
 
     this.statusPanel = createRootRect(45, 155, 300, 100, 0x42232b, false)
     this.statusPanel.setEnable(false)
@@ -405,7 +469,7 @@ Page({
     this.statusLine = createRootText(64, 211, 265, 24, '', 13, 0xffffff, false)
     this.statusLine.setEnable(false)
 
-    this.createButtonListeners()
+    this.menuCloseBg.addEventListener(event.CLICK_UP, () => this.closeTowerMenu())
   },
 
   createButton(x, y, w, h, color, title, subtitle, titleSize, subtitleSize, callback) {
@@ -669,7 +733,9 @@ Page({
     this.menuOpen = true
     this.mode = 'menu'
     this.selectedTower = -1
+    setText(this.menuFeedback, 'SELECT A MONKEY')
     this.updateSelectionOverlay()
+    this.setGameUiVisible(false)
     this.setMenuVisible(true)
     this.updateUi(true)
   },
@@ -678,24 +744,64 @@ Page({
     this.menuOpen = false
     this.mode = 'game'
     this.setMenuVisible(false)
+    this.setGameUiVisible(true)
     this.updateUi(true)
   },
 
+  setGameUiVisible(visible) {
+    const items = [
+      this.headerBg, this.titleText, this.livesText, this.moneyText, this.roundText,
+      this.footerBg,
+      this.menuButton && this.menuButton.bg,
+      this.menuButton && this.menuButton.titleText,
+      this.menuButton && this.menuButton.subtitleText,
+      this.zoomOutButton && this.zoomOutButton.bg,
+      this.zoomOutButton && this.zoomOutButton.titleText,
+      this.zoomOutButton && this.zoomOutButton.subtitleText,
+      this.zoomInButton && this.zoomInButton.bg,
+      this.zoomInButton && this.zoomInButton.titleText,
+      this.zoomInButton && this.zoomInButton.subtitleText,
+      this.waveButton && this.waveButton.bg,
+      this.waveButton && this.waveButton.titleText,
+      this.waveButton && this.waveButton.subtitleText,
+      this.placeHint,
+      this.statusPanel, this.statusTitle, this.statusLine,
+      this.roundClearedPanel, this.roundClearedTitle, this.roundClearedBonus
+    ]
+    for (let i = 0; i < items.length; i += 1) setVisible(items[i], visible)
+  },
+
   setMenuVisible(visible) {
-    const items = [this.menuPanel, this.menuTitle, this.menuClose, this.menuDartBg,
-      this.menuTackBg, this.menuDart, this.menuDartPrice, this.menuTack,
-      this.menuTackPrice, this.menuHint]
+    const items = [
+      this.menuScreenBg, this.menuHeaderBg, this.menuTitle,
+      this.menuCloseBg, this.menuCloseText, this.menuList,
+      this.menuFooterBg, this.menuFeedback
+    ]
     for (let i = 0; i < items.length; i += 1) setVisible(items[i], visible)
   },
 
   chooseTower(index) {
     const type = TOWER_TYPES[index]
-    if (!type || this.money < type.price || this.towers.length >= MAX_TOWERS) return
+    if (!type) return
+
+    if (this.towers.length >= MAX_TOWERS) {
+      setText(this.menuFeedback, 'MAX TOWERS REACHED')
+      return
+    }
+
+    if (this.money < type.price) {
+      setText(this.menuFeedback, 'NOT ENOUGH MONEY - NEED $' + type.price)
+      return
+    }
+
+    // Selection closes the catalogue and enters tap-to-place mode.
     this.placingType = type
     this.mode = 'placing'
     this.menuOpen = false
     this.selectedTower = -1
+    setText(this.menuFeedback, 'SELECTED ' + type.name)
     this.setMenuVisible(false)
+    this.setGameUiVisible(true)
     this.updateSelectionOverlay()
     this.updateUi(true)
   },
@@ -1033,11 +1139,11 @@ Page({
     if (force || hintVisible !== this.lastPlaceHintVisible) {
       this.lastPlaceHintVisible = hintVisible
       setVisible(this.placeHint, hintVisible)
-      if (hintVisible) setText(this.placeHint, 'TAP BLACK GROUND TO PLACE ' + this.placingType.short)
+      if (hintVisible) setText(this.placeHint, 'TAP TO PLACE ' + this.placingType.name)
     }
 
     // Show a compact round-cleared banner without drawing anything on canvas.
-    this.setRoundClearedVisible(this.waveCleared && !this.gameOver)
+    this.setRoundClearedVisible(this.waveCleared && !this.gameOver && !this.menuOpen)
   },
 
   setRoundClearedVisible(visible) {
