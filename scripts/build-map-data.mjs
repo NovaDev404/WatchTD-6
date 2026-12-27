@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const ASSETS = path.join(ROOT, 'assets', 'bip-6')
 const OUTPUT = path.join(ROOT, 'page', 'map-data.js')
+const GAME_MAP_OUTPUT = path.join(ROOT, 'page', 'game-map-data.js')
 const CELL = 2
 
 // Centreline points traced from the medial axis of collision_map.png.
@@ -310,6 +311,11 @@ function main() {
     `export const MAP_ROUTE = [\n  ${routeLiteral}\n]\n`
 
   fs.writeFileSync(OUTPUT, source)
+
+  // Zepp's Rollup runtime plugin does not load JSON modules directly.
+  // Generate a plain JavaScript module so both build and preview can import it.
+  const gameMap = JSON.parse(fs.readFileSync(path.join(ROOT, 'map.json'), 'utf8'))
+  fs.writeFileSync(GAME_MAP_OUTPUT, `// Generated from map.json. Do not edit by hand.\nexport default ${JSON.stringify(gameMap, null, 2)}\n`)
   console.log(`Map data generated: ${image.width}x${image.height}, collision grid ${cols}x${rows}, ${route.length} ordered route points, ${base64.length} base64 chars`)
 }
 
