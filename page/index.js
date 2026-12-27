@@ -1502,7 +1502,8 @@ Page({
 
     if (visible) {
       const reward = this.currentWave ? Math.max(0, Number(this.currentWave.reward) || 0) : 0
-      setText(this.roundClearedBonus, '+' + '
+      const rewardLabel = '+' + String.fromCharCode(36) + reward + ' BONUS'
+      setText(this.roundClearedBonus, rewardLabel)
     }
 
     if (this.lastRoundClearedVisible === visible) return
