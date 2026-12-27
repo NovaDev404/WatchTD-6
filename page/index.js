@@ -8,6 +8,7 @@ import {
 } from '@zos/ui'
 import { setPageBrightTime, resetPageBrightTime, pauseDropWristScreenOff, resetDropWristScreenOff } from '@zos/display'
 import { onGesture, offGesture, GESTURE_RIGHT } from '@zos/interaction'
+import { exit } from '@zos/router'
 import { MAP_WIDTH, MAP_HEIGHT, COLLISION_CELL_SIZE, COLLISION_COLS, COLLISION_ROWS, COLLISION_RLE_BASE64, MAP_ROUTE_REVEAL_X, MAP_ROUTE } from './map-data'
 
 const SCREEN_W = 390
@@ -500,8 +501,14 @@ Page({
     }
 
     this.menuFooterBg = this.createOverlayRect(0, 402, SCREEN_W, 48, 0x14243a, false)
-    this.menuFeedback = this.createOverlayText(14, 408, 362, 34, 'SELECT A MONKEY', 13, 0xd5e3ef, false)
+    this.menuFeedback = this.createOverlayText(14, 408, 232, 34, 'SELECT A MONKEY', 13, 0xd5e3ef, false)
     this.menuFeedback.setEnable(false)
+
+    // Keep a deliberate exit control available while right-swipe navigation is blocked.
+    this.menuExitBg = this.createOverlayRect(258, 405, 120, 40, 0x743b48, false)
+    this.menuExitText = this.createOverlayText(258, 408, 120, 34, 'EXIT APP', 13, 0xffffff, false)
+    this.menuExitText.setEnable(false)
+    this.menuExitBg.addEventListener(event.CLICK_UP, () => exit())
 
     this.statusPanel = createRootRect(45, 155, 300, 100, 0x42232b, false)
     this.statusPanel.setEnable(false)
@@ -792,7 +799,8 @@ Page({
     const items = [
       this.menuScreenBg, this.menuHeaderBg, this.menuTitle,
       this.menuCloseBg, this.menuCloseText, this.menuList,
-      this.menuFooterBg, this.menuFeedback
+      this.menuFooterBg, this.menuFeedback,
+      this.menuExitBg, this.menuExitText
     ]
     for (let i = 0; i < items.length; i += 1) setVisible(items[i], visible)
   },
