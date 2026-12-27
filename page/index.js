@@ -392,8 +392,11 @@ Page({
     // Full-screen tower catalogue. The list is independently scrollable and
     // its cards are generated from TOWER_TYPES for easy future expansion.
     this.menuScreenBg = this.createOverlayRect(0, 0, SCREEN_W, SCREEN_H, 0x0b1422, false)
+    this.menuScreenBg.setEnable(false)
     this.menuHeaderBg = this.createOverlayRect(0, 0, SCREEN_W, 64, 0x14243a, false)
+    this.menuHeaderBg.setEnable(false)
     this.menuTitle = this.createOverlayText(18, 12, 250, 40, 'MONKEY TOWERS', 22, 0xffffff, false)
+    this.menuTitle.setEnable(false)
     this.menuCloseBg = this.createOverlayRect(322, 10, 56, 44, 0x743b48, false)
     this.menuCloseText = this.createOverlayText(322, 15, 56, 34, 'CLOSE', 13, 0xffffff, false)
     this.menuCloseText.setEnable(false)
@@ -459,6 +462,7 @@ Page({
     }
 
     this.menuFooterBg = this.createOverlayRect(0, 402, SCREEN_W, 48, 0x14243a, false)
+    this.menuFooterBg.setEnable(false)
     this.menuFeedback = this.createOverlayText(14, 408, 362, 34, 'SELECT A MONKEY', 13, 0xd5e3ef, false)
     this.menuFeedback.setEnable(false)
 
@@ -484,24 +488,6 @@ Page({
 
     bg.addEventListener(event.CLICK_UP, trigger)
     return { bg, titleText, subtitleText, callback }
-  },
-
-  createButtonListeners() {
-    // Let tower-card backgrounds receive taps.
-    this.menuDart.setEnable(false)
-    this.menuDartPrice.setEnable(false)
-    this.menuTack.setEnable(false)
-    this.menuTackPrice.setEnable(false)
-
-    const close = () => this.closeTowerMenu()
-    this.menuPanel.addEventListener(event.CLICK_UP, close)
-    this.menuClose.addEventListener(event.CLICK_UP, close)
-    this.menuDartBg.addEventListener(event.CLICK_UP, () => this.chooseTower(0))
-    this.menuDart.addEventListener(event.CLICK_UP, () => this.chooseTower(0))
-    this.menuDartPrice.addEventListener(event.CLICK_UP, () => this.chooseTower(0))
-    this.menuTackBg.addEventListener(event.CLICK_UP, () => this.chooseTower(1))
-    this.menuTack.addEventListener(event.CLICK_UP, () => this.chooseTower(1))
-    this.menuTackPrice.addEventListener(event.CLICK_UP, () => this.chooseTower(1))
   },
 
   readMapScroll() {
@@ -734,6 +720,8 @@ Page({
     this.mode = 'menu'
     this.selectedTower = -1
     setText(this.menuFeedback, 'SELECT A MONKEY')
+    this.menuFeedback.setProperty(prop.MORE, { color: 0xd5e3ef })
+    if (this.menuList) this.menuList.setProperty(prop.MORE, { pos_y: 0 })
     this.updateSelectionOverlay()
     this.setGameUiVisible(false)
     this.setMenuVisible(true)
@@ -786,11 +774,13 @@ Page({
 
     if (this.towers.length >= MAX_TOWERS) {
       setText(this.menuFeedback, 'MAX TOWERS REACHED')
+      this.menuFeedback.setProperty(prop.MORE, { color: 0xff9999 })
       return
     }
 
     if (this.money < type.price) {
       setText(this.menuFeedback, 'NOT ENOUGH MONEY - NEED $' + type.price)
+      this.menuFeedback.setProperty(prop.MORE, { color: 0xff9999 })
       return
     }
 
