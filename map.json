@@ -746,19 +746,19 @@
         "strong"
       ],
       "placementSurface": "land",
-      "btd6FootprintRadius": 6,
       "btd6MinimumCentreSpacing": null,
       "projectileSpeed": 390,
       "projectileSpeedUnit": "source-map-pixels-per-second",
       "projectileSpeedIsWatchTDSpecific": true,
-      "footprintRadius": 21,
       "minTowerSpacing": 48,
       "placementUnits": "source-map-pixels",
       "spriteWidth": 54,
       "spriteHeight": 58,
       "launchOffsetX": 6,
       "launchOffsetY": -17,
-      "projectileSpawnOffset": 0
+      "projectileSpawnOffset": 0,
+      "footprintRadiusUnits": 6,
+      "footprintRadiusUnit": "btd6-footprint-units"
     },
     "tack": {
       "id": "tack",
@@ -794,19 +794,19 @@
         "strong"
       ],
       "placementSurface": "land",
-      "btd6FootprintRadius": 6,
       "btd6MinimumCentreSpacing": null,
       "projectileSpeed": 330,
       "projectileSpeedUnit": "source-map-pixels-per-second",
       "projectileSpeedIsWatchTDSpecific": true,
-      "footprintRadius": 21,
       "minTowerSpacing": 48,
       "placementUnits": "source-map-pixels",
       "spriteWidth": 54,
       "spriteHeight": 58,
       "launchOffsetX": 0,
       "launchOffsetY": 0,
-      "projectileSpawnOffset": 14
+      "projectileSpawnOffset": 14,
+      "footprintRadiusUnits": 6,
+      "footprintRadiusUnit": "btd6-footprint-units"
     }
   },
   "difficulty": {
