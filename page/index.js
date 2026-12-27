@@ -1502,7 +1502,15 @@ Page({
 
     if (visible) {
       const reward = this.currentWave ? Math.max(0, Number(this.currentWave.reward) || 0) : 0
-      setText(this.roundClearedBonus, '+
+      setText(this.roundClearedBonus, '+' + '
+    }
+
+    if (this.lastRoundClearedVisible === visible) return
+    this.lastRoundClearedVisible = visible
+    setVisible(this.roundClearedPanel, visible)
+    setVisible(this.roundClearedTitle, visible)
+    setVisible(this.roundClearedBonus, visible)
+  }
 }) + reward + ' BONUS')
     }
 
