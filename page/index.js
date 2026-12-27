@@ -551,6 +551,32 @@ Page({
     this.statusLine.setEnable(false)
 
     this.menuCloseBg.addEventListener(event.CLICK_UP, () => this.closeTowerMenu())
+
+    this.towerPanelBg = this.createOverlayRect(12, 82, 366, 286, 0x14243a, false)
+    this.towerPanelTitle = this.createOverlayText(24, 91, 275, 30, 'TOWER', 19, 0xffffff, false)
+    this.towerPanelClose = this.createOverlayRect(322, 88, 44, 34, 0x743b48, false)
+    this.towerPanelCloseText = this.createOverlayText(322, 92, 44, 26, 'X', 17, 0xffffff, false)
+    this.towerUpgradeButtons = []
+    const upgradeRows = [
+      { key: 'power', label: 'POWER', y: 137 },
+      { key: 'speed', label: 'SPEED', y: 190 },
+      { key: 'range', label: 'RANGE', y: 243 }
+    ]
+    for (let i = 0; i < upgradeRows.length; i += 1) {
+      const row = upgradeRows[i]
+      const bg = this.createOverlayRect(24, row.y, 342, 45, 0x315b83, false)
+      const label = this.createOverlayText(34, row.y + 3, 322, 38, row.label, 14, 0xffffff, false)
+      label.setEnable(false)
+      bg.addEventListener(event.CLICK_UP, () => this.buyTowerUpgrade(row.key))
+      this.towerUpgradeButtons.push({ bg, label, key: row.key })
+    }
+    this.towerSellBg = this.createOverlayRect(24, 302, 342, 48, 0x85434a, false)
+    this.towerSellText = this.createOverlayText(34, 308, 322, 36, 'SELL TOWER', 16, 0xffffff, false)
+    this.towerSellText.setEnable(false)
+    this.towerPanelCloseText.setEnable(false)
+    this.towerPanelTitle.setEnable(false)
+    this.towerPanelClose.addEventListener(event.CLICK_UP, () => this.closeSelectedTowerMenu())
+    this.towerSellBg.addEventListener(event.CLICK_UP, () => this.sellSelectedTower())
   },
 
   createButton(x, y, w, h, color, title, subtitle, titleSize, subtitleSize, callback) {
@@ -759,7 +785,12 @@ Page({
       y: worldY,
       cooldown: 0,
       angle: 0,
-      view
+      view,
+      upgrades: { power: 0, speed: 0, range: 0 },
+      upgradeSpent: 0,
+      damage: type.damage,
+      reload: type.reload,
+      rangeUnits: type.rangeUnits
     }
     this.towers.push(tower)
     this.towerViews.push(view)
@@ -781,6 +812,87 @@ Page({
     }
     this.selectedTower = selected
     this.updateSelectionOverlay()
+    if (selected >= 0) this.openSelectedTowerMenu()
+    else this.closeSelectedTowerMenu()
+  },
+
+  openSelectedTowerMenu() {
+    if (this.menuOpen || this.selectedTower < 0 || this.selectedTower >= this.towers.length) return
+    this.updateSelectedTowerMenu()
+    this.setSelectedTowerMenuVisible(true)
+  },
+
+  closeSelectedTowerMenu() {
+    this.setSelectedTowerMenuVisible(false)
+  },
+
+  setSelectedTowerMenuVisible(visible) {
+    const items = [this.towerPanelBg, this.towerPanelTitle, this.towerPanelClose,
+      this.towerPanelCloseText, this.towerSellBg, this.towerSellText]
+    for (let i = 0; i < this.towerUpgradeButtons.length; i += 1) {
+      items.push(this.towerUpgradeButtons[i].bg, this.towerUpgradeButtons[i].label)
+    }
+    for (let i = 0; i < items.length; i += 1) setVisible(items[i], visible)
+  },
+
+  updateSelectedTowerMenu() {
+    const tower = this.towers[this.selectedTower]
+    if (!tower) return
+    const type = getMonkeyDefinition(tower.type)
+    setText(this.towerPanelTitle, type.name)
+    const paths = [
+      { key: 'power', label: 'POWER', costs: [100, 180, 300], effect: 'damage +' },
+      { key: 'speed', label: 'speed', costs: [120, 200, 320], effect: 'reload faster' },
+      { key: 'range', label: 'RANGE', costs: [90, 170, 280], effect: 'range +' }
+    ]
+    for (let i = 0; i < paths.length; i += 1) {
+      const path = paths[i]
+      const tier = tower.upgrades[path.key]
+      const cost = path.costs[tier]
+      const button = this.towerUpgradeButtons[i]
+      setText(button.label, tier >= 3 ? path.label + ' MAXED 3/3' :
+        path.label + ' ' + tier + '/3  $' + cost + '  ' + path.effect)
+      button.bg.setProperty(prop.MORE, { color: tier >= 3 ? 0x344454 : (this.money >= cost ? 0x315b83 : 0x55505a) })
+    }
+    const rate = GAME_MAP.difficulty.modes[GAME_MAP.difficulty.selected].sellBackRate
+    const refund = Math.floor(type.price * rate) + Math.floor(tower.upgradeSpent * rate)
+    setText(this.towerSellText, 'SELL TOWER  +$' + refund)
+  },
+
+  buyTowerUpgrade(path) {
+    const tower = this.towers[this.selectedTower]
+    if (!tower) return
+    const costs = { power: [100, 180, 300], speed: [120, 200, 320], range: [90, 170, 280] }
+    const tier = tower.upgrades[path]
+    if (tier === undefined || tier >= 3) return
+    const cost = costs[path][tier]
+    if (this.money < cost) return
+    this.money -= cost
+    tower.upgradeSpent += cost
+    tower.upgrades[path] += 1
+    if (path === 'power') tower.damage += 1
+    if (path === 'speed') tower.reload = Math.max(0.25, tower.reload * 0.82)
+    if (path === 'range') tower.rangeUnits += 4
+    this.updateSelectedTowerMenu()
+    this.updateSelectionOverlay()
+    this.updateUi(true)
+  },
+
+  sellSelectedTower() {
+    const index = this.selectedTower
+    const tower = this.towers[index]
+    if (!tower) return
+    const type = getMonkeyDefinition(tower.type)
+    const rate = GAME_MAP.difficulty.modes[GAME_MAP.difficulty.selected].sellBackRate
+    const refund = Math.floor(type.price * rate) + Math.floor(tower.upgradeSpent * rate)
+    if (tower.view) deleteWidget(tower.view)
+    this.towers.splice(index, 1)
+    this.towerViews = this.towers.map((item) => item.view)
+    this.money += refund
+    this.selectedTower = -1
+    this.closeSelectedTowerMenu()
+    this.updateSelectionOverlay()
+    this.updateUi(true)
   },
 
   updateSelectionOverlay() {
@@ -793,7 +905,7 @@ Page({
     const tower = this.towers[this.selectedTower]
     const centre = this.worldToContainer(tower.x, tower.y)
     const type = getMonkeyDefinition(tower.type)
-    const radius = towerRangePx(type) * this.zoom
+    const radius = (tower.rangeUnits || type.rangeUnits) * RANGE_UNIT_PX * this.zoom
     const centreX = centre.x - this.scrollX
     const centreY = centre.y - this.scrollY
 
@@ -865,7 +977,10 @@ Page({
       this.menuScreenBg, this.menuHeaderBg, this.menuTitle,
       this.menuCloseBg, this.menuCloseText, this.menuList,
       this.menuFooterBg, this.menuFeedback,
-      this.menuExitBg, this.menuExitText
+      this.menuExitBg, this.menuExitText,
+      this.towerPanelBg, this.towerPanelTitle, this.towerPanelClose, this.towerPanelCloseText,
+      this.towerSellBg, this.towerSellText,
+      ...this.towerUpgradeButtons.flatMap((button) => [button.bg, button.label])
     ]
     for (let i = 0; i < items.length; i += 1) setVisible(items[i], visible)
   },
@@ -1035,6 +1150,7 @@ Page({
       y: launchY,
       targetId: isTack ? 0 : target.id,
       towerType: tower.type,
+      towerId: tower.id,
       speed: getMonkeyDefinition(tower.type).projectileSpeed,
       vx: directionX,
       vy: directionY,
@@ -1254,6 +1370,7 @@ Page({
     this.gameOver = false
     this.selectedTower = -1
     this.placingType = null
+    this.closeSelectedTowerMenu()
     this.mode = 'game'
     this.updateSelectionOverlay()
     this.updateUi(true)
@@ -1318,7 +1435,7 @@ Page({
         tower.cooldown -= dt
         const type = getMonkeyDefinition(tower.type)
         let target = null
-        let bestDistance = towerRangePx(type)
+        let bestDistance = (tower.rangeUnits || type.rangeUnits) * RANGE_UNIT_PX
 
         for (let b = 0; b < this.balloons.length; b += 1) {
           const balloon = this.balloons[b]
@@ -1334,7 +1451,7 @@ Page({
         if (tower.type === 'dart') this.aimTowerAt(tower, target, dt)
         if (tower.cooldown > 0) continue
 
-        tower.cooldown = type.reload
+        tower.cooldown = tower.reload || type.reload
         if (tower.type === 'tack') this.createTackSalvo(tower)
         else this.createProjectile(tower, target)
       }
@@ -1371,7 +1488,7 @@ Page({
 
         if (hitIndex >= 0) {
           const balloon = this.balloons[hitIndex]
-          if (this.popBalloon(balloon, getMonkeyDefinition(projectile.towerType).damage)) {
+          if (this.popBalloon(balloon, ((this.towers.find((item) => item.id === projectile.towerId) || {}).damage || getMonkeyDefinition(projectile.towerType).damage))) {
             this.freeBalloon(balloon)
             this.balloons.splice(hitIndex, 1)
           }
