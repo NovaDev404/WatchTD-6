@@ -202,6 +202,7 @@ Page({
     this.projectileViews = []
     this.towerViews = []
     this.selectionCircle = null
+    this.selectionCircleBorder = null
     this.rangeOverlay = null
     this.mapGutter = null
     this.uiOverlay = null
@@ -391,14 +392,25 @@ Page({
     // maximum needed for eight simultaneous tacks per tower.
 
 
-    // A translucent filled range disk indicates the currently selected tower.
-    this.selectionCircle = this.rangeOverlay.createWidget(widget.CIRCLE, {
-      // Screen-local centre; this overlay never contributes to map bounds.
+    // Two translucent circles create a filled range indicator with a thick border.
+    this.selectionCircleBorder = this.rangeOverlay.createWidget(widget.CIRCLE, {
+      // Draw the darker, slightly larger circle first so it forms the border.
       center_x: SCREEN_W / 2,
       center_y: VIEW_H / 2,
       radius: 1,
-      color: 0x9be15d,
-      alpha: 38
+      color: 0x555b66,
+      alpha: 105
+    })
+    this.selectionCircleBorder.setProperty(prop.VISIBLE, false)
+    this.selectionCircleBorder.setEnable(false)
+
+    this.selectionCircle = this.rangeOverlay.createWidget(widget.CIRCLE, {
+      // The lighter inner circle leaves a visible border around the range.
+      center_x: SCREEN_W / 2,
+      center_y: VIEW_H / 2,
+      radius: 1,
+      color: 0xb8bec8,
+      alpha: 58
     })
     this.selectionCircle.setProperty(prop.VISIBLE, false)
     this.selectionCircle.setEnable(false)
@@ -744,21 +756,34 @@ Page({
   },
 
   updateSelectionOverlay() {
-    if (!this.selectionCircle) return
+    if (!this.selectionCircle || !this.selectionCircleBorder) return
     if (this.selectedTower < 0 || this.selectedTower >= this.towers.length) {
+      this.selectionCircleBorder.setProperty(prop.VISIBLE, false)
       this.selectionCircle.setProperty(prop.VISIBLE, false)
       return
     }
     const tower = this.towers[this.selectedTower]
     const centre = this.worldToContainer(tower.x, tower.y)
     const type = TOWER_TYPES[tower.type === 'tack' ? 1 : 0]
-    this.selectionCircle.setProperty(prop.MORE, {
-      center_x: centre.x - this.scrollX,
-      center_y: centre.y - this.scrollY,
-      radius: towerRangePx(type) * this.zoom,
-      color: 0x9be15d,
-      alpha: 38
+    const radius = towerRangePx(type) * this.zoom
+    const centreX = centre.x - this.scrollX
+    const centreY = centre.y - this.scrollY
+
+    this.selectionCircleBorder.setProperty(prop.MORE, {
+      center_x: centreX,
+      center_y: centreY,
+      radius: radius + 5,
+      color: 0x555b66,
+      alpha: 105
     })
+    this.selectionCircle.setProperty(prop.MORE, {
+      center_x: centreX,
+      center_y: centreY,
+      radius,
+      color: 0xb8bec8,
+      alpha: 58
+    })
+    this.selectionCircleBorder.setProperty(prop.VISIBLE, true)
     this.selectionCircle.setProperty(prop.VISIBLE, true)
   },
 
