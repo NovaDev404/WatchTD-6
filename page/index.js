@@ -1512,13 +1512,4 @@ Page({
     setVisible(this.roundClearedTitle, visible)
     setVisible(this.roundClearedBonus, visible)
   }
-}) + reward + ' BONUS')
-    }
-
-    if (this.lastRoundClearedVisible === visible) return
-    this.lastRoundClearedVisible = visible
-    setVisible(this.roundClearedPanel, visible)
-    setVisible(this.roundClearedTitle, visible)
-    setVisible(this.roundClearedBonus, visible)
-  }
 })
