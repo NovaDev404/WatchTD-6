@@ -382,7 +382,7 @@ Page({
         y: 0,
         w: 28,
         h: 34,
-        src: BALLOON_IMAGES[0],
+        src: GAME_MAP.balloons.red.image,
         auto_scale: true
       })
       view.setProperty(prop.VISIBLE, false)
