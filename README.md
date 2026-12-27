@@ -1,33 +1,110 @@
-# WatchTD 6 — native map build
+# WatchTD 6
 
-This rebuild replaces the old procedural canvas map with a native, scrollable image map. This version uses the supplied 765 × 510 map artwork and collision mask in `assets/bip-6/`. The route in `scripts/build-map-data.mjs` is tailored to these images.
+A small tower-defence game for the **Amazfit Bip 6**, built with **Zepp OS 3.0**.
 
-Amazfit Bip 6 / Zepp OS 3.0 tower-defence prototype. The map is now a `widget.IMG` inside a native `widget.VIEW_CONTAINER`; the watch handles map panning and clipping. No canvas is used for the map, actors, or game UI.
+<details>
+<summary>Project status</summary>
+
+- App version: **1.1.0** (version code **6**)
+- Target: Amazfit Bip 6
+- Runtime: Zepp OS 3.0
+- This is an independent tower-defence project, not an official Bloons TD 6 port.
+
+</details>
+
+## Features
+
+- Native image-based map displayed inside a clipped viewport.
+- Two-axis map panning with bounds clamped to the map edges.
+- Zoom controls that keep the map centred where possible.
+- Collision-map-based tower placement.
+- Tower catalogue with **Dart Monkey** and **Tack Shooter**.
+- Dart Monkey fires homing darts at visible balloons.
+- Tack Shooter fires eight tacks in evenly spaced directions.
+- Selected towers display a range circle.
+- Tower range scales with map zoom.
+- Balloon waves, money, lives, round display, pause/resume, next-round and retry controls.
+- Native Zepp UI widgets for the map, actors and interface; the map and actors are not drawn on a canvas.
+
+## Tower details
+
+| Tower | Cost | Range |
+|---|---:|---:|
+| Dart Monkey | $200 | 32 units |
+| Tack Shooter | $280 | 23 units |
+
+Range is stored in game units. At the calibrated 1× map zoom, one range unit corresponds to **2.5 source-map pixels**. The displayed range is multiplied by the current map zoom, so the circle and targeting distance remain consistent as the map is zoomed.
+
+Tower definitions are in `page/index.js` in the `TOWER_TYPES` array. The shared conversion is handled by `towerRangePx()`.
 
 ## Map assets
 
-Place these files in `assets/bip-6/` (the target-specific asset directory for the `bip-6` key in `app.json`):
+The map assets are stored in `assets/bip-6/`, the device-specific asset directory for the `bip-6` target.
 
-- `base_map.png`: the visual map, 765 × 510 px.
-- `collision_map.png`: a same-size PNG using these exact solid colours:
-  - white (`#FFFFFF`): visible balloon path; no tower placement.
-  - black (`#000000`): buildable ground.
-  - red (`#FF0000`): foliage; no tower placement.
-  - yellow (`#FFFF00`): hidden path; balloons continue moving here but their sprites are hidden and towers cannot target them.
+- `base_map.png`: visual map artwork (765 × 510 px).
+- `collision_map.png`: matching collision mask.
+- `dart_monkey.png`: Dart Monkey tower sprite.
+- `tack_shooter.png`: Tack Shooter tower sprite.
+- `dart.png`: Dart projectile sprite.
+- `tack.png`: Tack projectile sprite.
 
-The included PNGs are the supplied map artwork and collision mask. Keep their dimensions aligned if you replace either image.
+Keep the visual map and collision mask at matching dimensions if replacing either image.
 
-The build script reads `assets/bip-6/collision_map.png`, classifies the four colours, downsamples it to a 2-pixel collision grid, and creates a compact RLE lookup table. The balloon route is an explicit ordered centreline because this map contains two loop-backs and junctions; automatic skeleton tracing would choose ambiguous branches. The build validates the ordered route against the white/yellow mask. The watch does not decode a PNG or read mask pixels during gameplay.
+### Collision mask colours
 
-Requirements for `collision_map.png`:
+The collision mask uses these solid colours:
 
-- 8-bit, non-interlaced PNG (RGB or RGBA is recommended).
-- The white and yellow road areas must be connected wherever the configured route travels.
-- The yellow entrance must connect to the white road; it is used as the hidden spawn section.
-- Keep the route colours opaque and close to the four specified colours; anti-aliased edges are classified by nearest colour. Other image regions should be solid black if tower placement should be allowed there.
-- The ordered route is specific to this supplied map. If you change the road layout, update `ROUTE_WAYPOINTS` in `scripts/build-map-data.mjs`; the build will reject waypoints that leave the white/yellow road.
+| Colour | Meaning | Tower placement |
+|---|---|---|
+| White (`#FFFFFF`) | Visible balloon path | Blocked |
+| Black (`#000000`) | Buildable ground | Allowed, subject to tower footprint |
+| Red (`#FF0000`) | Foliage | Blocked |
+| Yellow (`#FFFF00`) | Hidden path beneath foliage | Blocked |
 
-## Build and install
+The yellow entrance is part of the balloon route. Balloons travel along it while hidden, then become visible on the white path. Towers cannot target balloons while they are hidden beneath the yellow foliage.
+
+### Collision data generation
+
+The build script reads `assets/bip-6/collision_map.png`, classifies the four colours, downsamples the mask to a 2-pixel collision grid, and generates a compact run-length-encoded lookup table in `page/map-data.js`.
+
+The balloon route is an explicit ordered centreline in `scripts/build-map-data.mjs`. This map contains loop-backs and junctions, so automatic skeleton tracing could select ambiguous branches. The build validates the route against the white/yellow road mask.
+
+Collision PNG requirements:
+
+- 8-bit, non-interlaced PNG (RGB or RGBA recommended).
+- White and yellow road regions must connect wherever the route travels.
+- The yellow entrance must connect to the white road.
+- Keep route colours opaque. Anti-aliased edges are classified by nearest colour.
+- If the road layout changes, update `ROUTE_WAYPOINTS` in `scripts/build-map-data.mjs`; the build rejects route points outside the white/yellow path.
+
+The watch decodes the generated collision lookup at runtime. It does not decode the source collision PNG during gameplay.
+
+## Controls
+
+- **Drag** the map to pan horizontally and vertically.
+- **− / +** adjusts map zoom.
+- **MONKEYS** opens the tower catalogue.
+- Select a tower, then tap a buildable black area to place it.
+- Select a placed tower to view its range circle.
+- **START** begins a wave.
+- **PAUSE / RESUME** controls an active wave.
+- **NEXT ROUND** advances after a wave is cleared.
+- **RETRY** restarts after the game ends.
+- The right-swipe system gesture is blocked while the game is open; use the in-game exit control in the tower menu to leave the app.
+
+## Rendering and game architecture
+
+- `VIEW_CONTAINER` clips the map to the gameplay viewport.
+- A native `IMG` widget displays `base_map.png`.
+- Native `IMG` widgets display tower, balloon and projectile sprites.
+- A separate overlay container displays the selected tower's range circle.
+- Native `TEXT` and `FILL_RECT` widgets provide the HUD, buttons and menus.
+- `collision_map.png` is build-time input; it is not displayed on the watch.
+- Map panning and zoom are managed in `page/index.js`, with map offsets clamped to the scaled image bounds.
+
+## Build and preview
+
+Requirements: Node.js and the Zepp OS Zeus CLI dependency.
 
 ```sh
 npm install
@@ -35,26 +112,34 @@ npm run build
 npm run preview
 ```
 
-`npm run build` regenerates `page/map-data.js` from `assets/bip-6/collision_map.png` before running Zeus.
+The build script regenerates `page/map-data.js` from the collision mask before running Zeus.
 
-## Controls
+To preview locally with the Zeus CLI, you can also run:
 
-- Drag the map to pan. Native `VIEW_CONTAINER` scrolling handles this.
-- `−` / `+` changes map zoom while keeping the current centre.
-- `MONKEYS` opens the tower picker.
-- Choose a tower, then tap a black area to place it.
-- White, red, and yellow collision areas reject placement.
-- Balloons start just outside the left edge at the yellow entrance. They stay hidden under the yellow foliage section, appear when they reach the white road, and then follow this exact sequence: first junction right → loop around and return → down → second junction down → lower loop around and return → right → right-side loop → bottom exit.
-- Balloon sprites are hidden on yellow cells and before the white-road reveal point; their path progress continues underneath the foliage.
-- Towers do not target balloons while they are hidden beneath yellow foliage.
-- `START`, `PAUSE`, `RESUME`, `NEXT ROUND`, and `RETRY` control waves.
+```sh
+npx zeus preview --local
+```
 
-## Rendering architecture
+## Project structure
 
-- `VIEW_CONTAINER` clips and scrolls the map natively. Its initial offset `(0, 0)` matches the old camera at `x = -50`, `y = 0`; a 50 px green content gutter preserves the original left-edge entrance without negative child coordinates.
-- `IMG` displays `base_map.png` and native `IMG` child widgets display towers, balloons and projectiles.
-- UI uses basic `TEXT` and `FILL_RECT` widgets.
-- `collision_map.png` is build-time input only; it is not displayed on the watch. Both map PNGs live in `assets/bip-6/` so Zepp resolves the visual map from the correct device-specific asset directory.
-- `page/index.js` does not create or draw to a canvas.
+```text
+assets/
+  bip-6/
+    base_map.png
+    collision_map.png
+    dart_monkey.png
+    tack_shooter.png
+    dart.png
+    tack.png
+page/
+  index.js
+  map-data.js       # Generated by the build script
+scripts/
+  build-map-data.mjs
+app.json
+package.json
+```
 
-The project still uses placeholder tower/balloon graphics and simplified tower-defence logic. The map collision lookup is sampled on a 2 px grid (383 × 255 for the supplied 765 × 510 map); tower placement checks the tower footprint rather than just its centre. The explicit route waypoints live in `scripts/build-map-data.mjs` and are rounded at corners before being emitted to `page/map-data.js`. It is not an official Bloons TD 6 port.
+## Disclaimer
+
+WatchTD 6 is an independent fan-made tower-defence project. It is not affiliated with, endorsed by, or an official port of Bloons TD 6 or its creators.
