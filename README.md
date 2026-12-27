@@ -5,7 +5,7 @@ A small tower-defence game for the **Amazfit Bip 6**, built with **Zepp OS 3.0**
 <details>
 <summary>Project status</summary>
 
-- App version: **1.2.0** (version code **7**)
+- App version: **1.2.1** (version code **9**)
 - Target: Amazfit Bip 6
 - Runtime: Zepp OS 3.0
 - This is an independent tower-defence project, not an official Bloons TD 6 port.
@@ -76,8 +76,13 @@ The map assets are stored in `assets/bip-6/`, the device-specific asset director
 - `tack_shooter.png`: Tack Shooter tower sprite.
 - `dart.png`: Dart projectile sprite.
 - `tack.png`: Tack projectile sprite.
+- `balloon_red.png`: Red Bloon sprite (1:1 square PNG).
+- `balloon_blue.png`: Blue Bloon sprite (1:1 square PNG).
+- `balloon_green.png`: Green Bloon sprite (1:1 square PNG).
+- `balloon_yellow.png`: Yellow Bloon sprite (1:1 square PNG).
+- `balloon_pink.png`: Pink Bloon sprite (1:1 square PNG).
 
-Keep the visual map and collision mask at matching dimensions if replacing either image.
+Keep the visual map and collision mask at matching dimensions if replacing either image. Bloon sprites must be square (1:1) PNGs with transparent backgrounds; the game displays them in a 28 × 28 pixel widget before map zoom is applied.
 
 ### Collision mask colours
 
@@ -125,7 +130,7 @@ The watch decodes the generated collision lookup at runtime. It does not decode 
 
 - `VIEW_CONTAINER` clips the map to the gameplay viewport.
 - A native `IMG` widget displays `base_map.png`.
-- Native `IMG` widgets display tower, balloon and projectile sprites.
+- Native `widget.IMG` widgets display every game actor: Dart Monkey, Tack Shooter, all Bloons, darts and tacks. Actor widgets are repositioned and rotated through `prop.MORE`; no actor artwork is drawn with Canvas.
 - A separate overlay container displays the selected tower's range circle.
 - Native `TEXT` and `FILL_RECT` widgets provide the HUD, buttons and menus.
 - `collision_map.png` is build-time input; it is not displayed on the watch.
