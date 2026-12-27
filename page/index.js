@@ -36,6 +36,10 @@ function getMonkeyDefinition(id) {
 function towerRangePx(type) {
   return type.rangeUnits * RANGE_UNIT_PX
 }
+
+function towerFootprintPx(type) {
+  return type.footprintRadiusUnits * RANGE_UNIT_PX
+}
 const TILE_WHITE_PATH = 0
 const TILE_BLACK_GROUND = 1
 const TILE_RED_FOLIAGE = 2
@@ -698,7 +702,7 @@ Page({
     // Check a circular collision footprint rather than the full rectangular
     // sprite bounds. This allows towers to fit into narrow ground pockets
     // beside bends in the path without placing them on the path itself.
-    const footprintRadius = type ? type.footprintRadius : 21
+    const footprintRadius = type ? towerFootprintPx(type) : 6 * RANGE_UNIT_PX
     if (!type || worldX < footprintRadius || worldY < footprintRadius ||
         worldX > MAP_WIDTH - footprintRadius || worldY > MAP_HEIGHT - footprintRadius) return false
 
