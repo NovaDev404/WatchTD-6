@@ -8,29 +8,84 @@ const ASSETS = path.join(ROOT, 'assets', 'bip-6')
 const OUTPUT = path.join(ROOT, 'page', 'map-data.js')
 const CELL = 2
 
-// The map contains two intentional loop-backs and multiple junctions, so a
-// generic skeleton tracer cannot know which branch the balloons should take.
-// These centreline waypoints explicitly describe the intended travel order.
-// The first segment begins off the left edge, travels under the yellow foliage
-// strip, and becomes visible once it reaches the white road.
+// Centreline points traced from the medial axis of collision_map.png.
+// They preserve the intended travel order while keeping balloons centred on
+// the visible road, including the wider curves around each loop.
 const ROUTE_WAYPOINTS = [
-  [-24, 213],  // hidden spawn, just outside the left edge
-  [255, 213], // first junction: take the right branch
-  [370, 213],
-  [370, 100],
-  [255, 100],
-  [255, 213], // return to first junction, then head down
-  [255, 293], // second junction
-  [255, 400], // take the downward branch
-  [140, 400],
-  [140, 293],
-  [255, 293], // return to second junction, then head right
-  [493, 293],
-  [493, 170],
-  [560, 170],
-  [560, 365],
-  [350, 365],
-  [350, 530]  // leave through the bottom edge
+  [-24, 213],
+  [7.3455, 216.5315],
+  [32, 222.9697],
+  [49, 211.8531],
+  [216, 211.9161],
+  [251, 215.1072],
+  [258, 212.5524],
+  [279, 211.9371],
+  [329, 211.9161],
+  [348, 214.9207],
+  [363, 212.2448],
+  [375.648, 205.0629],
+  [381.0629, 194],
+  [383.9604, 180],
+  [384.7809, 170],
+  [381.9161, 157],
+  [383.8834, 120],
+  [375.0839, 107.7156],
+  [367, 102.1515],
+  [345, 94.9161],
+  [323, 99.0839],
+  [299, 95.1166],
+  [277, 95.1166],
+  [266, 98.9557],
+  [257.7809, 106.0396],
+  [250.8322, 141],
+  [256.3077, 210.0839],
+  [252.9161, 223],
+  [253.9371, 301],
+  [256.7599, 332],
+  [255.6876, 368],
+  [251.627, 382.0629],
+  [236, 395.8834],
+  [200, 408.0629],
+  [152, 404.4406],
+  [139.9371, 397.0629],
+  [131.2494, 385],
+  [126.8135, 333],
+  [134.4103, 309],
+  [142.9371, 298.9557],
+  [167, 289.8531],
+  [201, 290.9371],
+  [222, 294.0839],
+  [259, 291.9161],
+  [394, 293.8625],
+  [469, 287.627],
+  [483.1469, 279.8834],
+  [487.6667, 271],
+  [488.0396, 255],
+  [493.4033, 225],
+  [491.0396, 194],
+  [496.9557, 179.9371],
+  [514, 170.5594],
+  [526, 169.2751],
+  [551, 170.3333],
+  [569.0629, 179.3124],
+  [572.648, 184],
+  [577.8834, 202],
+  [578.5991, 262],
+  [575.4476, 295],
+  [575.8834, 333],
+  [569.627, 350],
+  [553, 363.2797],
+  [541, 365.9604],
+  [516, 366.0443],
+  [481, 361.0536],
+  [462, 366.3683],
+  [377, 365.9557],
+  [351.1562, 377.352],
+  [348.1166, 385],
+  [342.8625, 442],
+  [337.9371, 458],
+  [341.1469, 490],
+  [340, 530]
 ]
 const ROUTE_REVEAL_X = 36
 
@@ -167,54 +222,9 @@ function classify(pixel) {
   return best
 }
 
-function createRoundedRoute(waypoints, radius = 18, steps = 4) {
-  const points = waypoints.map(([x, y]) => ({ x, y }))
-  if (points.length < 2) throw new Error('The route needs at least two waypoints')
-  const route = [points[0]]
-
-  for (let i = 1; i < points.length - 1; i += 1) {
-    const previous = points[i - 1]
-    const current = points[i]
-    const next = points[i + 1]
-    const inX = current.x - previous.x
-    const inY = current.y - previous.y
-    const outX = next.x - current.x
-    const outY = next.y - current.y
-    const inLength = Math.hypot(inX, inY)
-    const outLength = Math.hypot(outX, outY)
-    if (inLength < 0.001 || outLength < 0.001) continue
-
-    const cross = inX * outY - inY * outX
-    if (Math.abs(cross) < 0.001) {
-      route.push(current)
-      continue
-    }
-
-    const r = Math.min(radius, inLength * 0.35, outLength * 0.35)
-    const before = {
-      x: current.x - (inX / inLength) * r,
-      y: current.y - (inY / inLength) * r
-    }
-    const after = {
-      x: current.x + (outX / outLength) * r,
-      y: current.y + (outY / outLength) * r
-    }
-    route.push(before)
-
-    // A short quadratic corner keeps balloons centred on the curved road
-    // instead of snapping through sharp 90-degree turns.
-    for (let step = 1; step <= steps; step += 1) {
-      const t = step / steps
-      const oneMinus = 1 - t
-      route.push({
-        x: oneMinus * oneMinus * before.x + 2 * oneMinus * t * current.x + t * t * after.x,
-        y: oneMinus * oneMinus * before.y + 2 * oneMinus * t * current.y + t * t * after.y
-      })
-    }
-  }
-
-  route.push(points[points.length - 1])
-  return route
+function createCentrelineRoute(waypoints) {
+  if (waypoints.length < 2) throw new Error('The route needs at least two centreline points')
+  return waypoints.map(([x, y]) => ({ x, y }))
 }
 
 function validateRouteOnMask(route, image) {
@@ -278,7 +288,7 @@ function main() {
     }
   }
 
-  const route = createRoundedRoute(ROUTE_WAYPOINTS)
+  const route = createCentrelineRoute(ROUTE_WAYPOINTS)
   validateRouteOnMask(route, image)
 
   // Each run is one 16-bit value: upper 14 bits = run length, lower 2 = class.
