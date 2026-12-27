@@ -26,11 +26,12 @@ const MAX_TOWERS = GAME_MAP.settings.maxTowers
 const MAX_PROJECTILE_VIEWS = MAX_TOWERS * GAME_MAP.settings.projectilesPerTower
 // Tower range is stored in BTD-style units. At the calibration zoom (1x),
 // one range unit equals 2.5 source-map pixels. The display scales with map zoom.
-const RANGE_UNIT_PX = 2.5
-const TOWER_TYPES = [
-  { id: 'dart', name: 'DART MONKEY', short: 'DART', price: 200, rangeUnits: 32, reload: 0.62, image: 'dart_monkey.png', projectile: 'dart.png' },
-  { id: 'tack', name: 'TACK SHOOTER', short: 'TACK', price: 280, rangeUnits: 23, reload: 0.88, image: 'tack_shooter.png', projectile: 'tack.png' }
-]
+const RANGE_UNIT_PX = GAME_MAP.settings.rangeUnitPixels
+const TOWER_TYPES = Object.keys(GAME_MAP.monkeys).map((id) => GAME_MAP.monkeys[id])
+
+function getMonkeyDefinition(id) {
+  return GAME_MAP.monkeys[id] || null
+}
 
 function towerRangePx(type) {
   return type.rangeUnits * RANGE_UNIT_PX
@@ -697,7 +698,7 @@ Page({
     // Check a circular collision footprint rather than the full rectangular
     // sprite bounds. This allows towers to fit into narrow ground pockets
     // beside bends in the path without placing them on the path itself.
-    const footprintRadius = 21
+    const footprintRadius = type ? type.footprintRadius : 21
     if (!type || worldX < footprintRadius || worldY < footprintRadius ||
         worldX > MAP_WIDTH - footprintRadius || worldY > MAP_HEIGHT - footprintRadius) return false
 
@@ -723,7 +724,7 @@ Page({
     }
 
     for (let i = 0; i < this.towers.length; i += 1) {
-      if (distance(worldX, worldY, this.towers[i].x, this.towers[i].y) < 48) return false
+      if (distance(worldX, worldY, this.towers[i].x, this.towers[i].y) < type.minTowerSpacing) return false
     }
     return this.money >= type.price && this.towers.length < MAX_TOWERS
   },
@@ -736,8 +737,8 @@ Page({
     const view = this.mapContainer.createWidget(widget.IMG, {
       x: 0,
       y: 0,
-      w: 54,
-      h: 58,
+      w: type.spriteWidth,
+      h: type.spriteHeight,
       src: type.image,
       auto_scale: true
     })
@@ -783,7 +784,7 @@ Page({
     }
     const tower = this.towers[this.selectedTower]
     const centre = this.worldToContainer(tower.x, tower.y)
-    const type = TOWER_TYPES[tower.type === 'tack' ? 1 : 0]
+    const type = getMonkeyDefinition(tower.type)
     const radius = towerRangePx(type) * this.zoom
     const centreX = centre.x - this.scrollX
     const centreY = centre.y - this.scrollY
@@ -931,21 +932,21 @@ Page({
   // Returns true when the entire balloon is destroyed. If it contains
   // another balloon, the outer layer is paid out and the inner layer takes
   // its place without changing its path position or tracking ID.
-  popBalloon(balloon) {
+  popBalloon(balloon, damage) {
     if (!balloon) return true
-    const definition = GAME_MAP.balloons[balloon.typeId]
-    if (!definition) return true
-
-    this.money += definition.cashPerPop
-    if (definition.inside) {
+    const layersToPop = Math.max(1, damage || 1)
+    for (let layer = 0; layer < layersToPop; layer += 1) {
+      const definition = GAME_MAP.balloons[balloon.typeId]
+      if (!definition) return true
+      this.money += definition.cashPerPop
+      if (!definition.inside) return true
       balloon.typeId = definition.inside
       const inside = GAME_MAP.balloons[balloon.typeId]
       const slot = this.balloonViews[balloon.viewSlot]
       if (slot && inside) slot.widget.setProperty(prop.MORE, { src: inside.image })
-      this.updateBalloonView(balloon)
-      return false
     }
-    return true
+    this.updateBalloonView(balloon)
+    return false
   },
 
   freeBalloon(balloon) {
@@ -972,9 +973,10 @@ Page({
     // Dart Monkey's hand/dart sits above and slightly right of the
     // sprite centre in its unrotated artwork. Rotate that local offset with
     // the monkey so each dart visibly leaves from its hand while aiming.
-    const launchRadius = isTack ? 14 : 0
-    const handOffsetX = isTack ? 0 : 6
-    const handOffsetY = isTack ? 0 : -17
+    const monkey = getMonkeyDefinition(tower.type)
+    const launchRadius = monkey.projectileSpawnOffset
+    const handOffsetX = monkey.launchOffsetX
+    const handOffsetY = monkey.launchOffsetY
     const towerRadians = (tower.angle || 0) * Math.PI / 180
     const launchOffsetX = handOffsetX * Math.cos(towerRadians) - handOffsetY * Math.sin(towerRadians)
     const launchOffsetY = handOffsetX * Math.sin(towerRadians) + handOffsetY * Math.cos(towerRadians)
@@ -1024,12 +1026,13 @@ Page({
       x: launchX,
       y: launchY,
       targetId: isTack ? 0 : target.id,
-      speed: isTack ? GAME_MAP.settings.tackProjectileSpeed : GAME_MAP.settings.dartProjectileSpeed,
+      towerType: tower.type,
+      speed: getMonkeyDefinition(tower.type).projectileSpeed,
       vx: directionX,
       vy: directionY,
       angle,
       travelled: 0,
-      maxDistance: isTack ? Math.max(0, towerRangePx(TOWER_TYPES[1]) - launchRadius) : 0,
+      maxDistance: isTack ? Math.max(0, towerRangePx(monkey) - launchRadius) : 0,
       viewSlot: slot
     })
     return true
@@ -1037,8 +1040,10 @@ Page({
 
   createTackSalvo(tower) {
     // Eight launch points, evenly spaced around the Tack Shooter.
-    for (let i = 0; i < 8; i += 1) {
-      this.createProjectile(tower, null, i * 45)
+    const monkey = getMonkeyDefinition(tower.type)
+    const angleStep = 360 / monkey.salvoCount
+    for (let i = 0; i < monkey.salvoCount; i += 1) {
+      this.createProjectile(tower, null, i * angleStep)
     }
   },
 
@@ -1270,7 +1275,7 @@ Page({
       for (let i = 0; i < this.towers.length; i += 1) {
         const tower = this.towers[i]
         tower.cooldown -= dt
-        const type = TOWER_TYPES[tower.type === 'tack' ? 1 : 0]
+        const type = getMonkeyDefinition(tower.type)
         let target = null
         let bestDistance = towerRangePx(type)
 
@@ -1325,7 +1330,7 @@ Page({
 
         if (hitIndex >= 0) {
           const balloon = this.balloons[hitIndex]
-          if (this.popBalloon(balloon)) {
+          if (this.popBalloon(balloon, getMonkeyDefinition(tower.type).damage)) {
             this.freeBalloon(balloon)
             this.balloons.splice(hitIndex, 1)
           }
@@ -1360,7 +1365,7 @@ Page({
       if (!isFinite(d) || d <= step + GAME_MAP.settings.balloonHitRadius) {
         for (let b = 0; b < this.balloons.length; b += 1) {
           if (this.balloons[b].id === target.id) {
-            if (this.popBalloon(this.balloons[b])) {
+            if (this.popBalloon(this.balloons[b], getMonkeyDefinition(projectile.towerType).damage)) {
               this.freeBalloon(this.balloons[b])
               this.balloons.splice(b, 1)
             }
