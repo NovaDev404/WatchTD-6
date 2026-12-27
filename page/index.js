@@ -933,6 +933,7 @@ Page({
     this.menuOpen = true
     this.mode = 'menu'
     this.selectedTower = -1
+    this.closeSelectedTowerMenu()
     setText(this.menuFeedback, 'SELECT A MONKEY')
     this.menuFeedback.setProperty(prop.MORE, { color: 0xd5e3ef })
     if (this.menuList) this.menuList.setProperty(prop.MORE, { pos_y: 0 })
@@ -978,10 +979,7 @@ Page({
       this.menuScreenBg, this.menuHeaderBg, this.menuTitle,
       this.menuCloseBg, this.menuCloseText, this.menuList,
       this.menuFooterBg, this.menuFeedback,
-      this.menuExitBg, this.menuExitText,
-      this.towerPanelBg, this.towerPanelTitle, this.towerPanelClose, this.towerPanelCloseText,
-      this.towerSellBg, this.towerSellText,
-      ...this.towerUpgradeButtons.flatMap((button) => [button.bg, button.label])
+      this.menuExitBg, this.menuExitText
     ]
     for (let i = 0; i < items.length; i += 1) setVisible(items[i], visible)
   },
