@@ -692,14 +692,31 @@ Page({
   },
 
   validPlacement(worldX, worldY, type) {
-    if (!type || worldX < 27 || worldY < 28 || worldX > MAP_WIDTH - 27 || worldY > MAP_HEIGHT - 28) return false
+    // Check a circular collision footprint rather than the full rectangular
+    // sprite bounds. This allows towers to fit into narrow ground pockets
+    // beside bends in the path without placing them on the path itself.
+    const footprintRadius = 21
+    if (!type || worldX < footprintRadius || worldY < footprintRadius ||
+        worldX > MAP_WIDTH - footprintRadius || worldY > MAP_HEIGHT - footprintRadius) return false
 
-    // Sample a 5x5 grid just inside the 48x52 px tower footprint. Every
-    // sample must be black; white/yellow paths and red foliage are forbidden.
-    for (let gy = -2; gy <= 2; gy += 1) {
-      for (let gx = -2; gx <= 2; gx += 1) {
-        const tile = this.collisionTypeAt(worldX + gx * 11, worldY + gy * 12)
-        if (tile !== TILE_BLACK_GROUND) return false
+    // Inspect every collision-grid cell whose centre falls inside the tower's
+    // circular footprint. The collision grid is 2 px, so this is more precise
+    // than the old sparse 5x5 samples and avoids rejecting usable corner space.
+    const minCellX = Math.floor((worldX - footprintRadius) / COLLISION_CELL_SIZE)
+    const maxCellX = Math.floor((worldX + footprintRadius) / COLLISION_CELL_SIZE)
+    const minCellY = Math.floor((worldY - footprintRadius) / COLLISION_CELL_SIZE)
+    const maxCellY = Math.floor((worldY + footprintRadius) / COLLISION_CELL_SIZE)
+    const radiusSquared = footprintRadius * footprintRadius
+
+    for (let gy = minCellY; gy <= maxCellY; gy += 1) {
+      for (let gx = minCellX; gx <= maxCellX; gx += 1) {
+        const sampleX = (gx + 0.5) * COLLISION_CELL_SIZE
+        const sampleY = (gy + 0.5) * COLLISION_CELL_SIZE
+        const dx = sampleX - worldX
+        const dy = sampleY - worldY
+        if (dx * dx + dy * dy > radiusSquared) continue
+
+        if (this.collisionTypeAt(sampleX, sampleY) !== TILE_BLACK_GROUND) return false
       }
     }
 
