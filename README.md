@@ -37,6 +37,22 @@ Range is stored in game units. At the calibrated 1× map zoom, one range unit co
 
 Tower definitions are in `page/index.js` in the `TOWER_TYPES` array. The shared conversion is handled by `towerRangePx()`.
 
+## Monkey configuration
+
+Monkey tower definitions are stored in the `monkeys` object in `map.json`. Each entry is keyed by its tower ID and controls its shop card and gameplay:
+
+- `price`: purchase cost.
+- `rangeUnits`: targeting and displayed range, multiplied by `settings.rangeUnitPixels`.
+- `reload`: seconds between attacks.
+- `damage`: balloon layers popped by one projectile hit.
+- `projectileSpeed`: projectile movement speed.
+- `footprintRadius` and `minTowerSpacing`: placement collision radius and minimum distance between tower centres.
+- `spriteWidth` and `spriteHeight`: placed tower image dimensions.
+- `launchOffsetX`, `launchOffsetY` and `projectileSpawnOffset`: projectile launch point relative to the tower.
+- `salvoCount`: number of evenly spaced projectiles fired per attack (used by the Tack Shooter).
+
+The tower's `image` and `projectile` fields select its artwork. Add a new entry to `monkeys` to add another tower to the catalogue, provided its firing behaviour is supported by the game code.
+
 ## Level and wave configuration
 
 All level gameplay data lives in the root `map.json`. You can change the level without editing the game loop.
