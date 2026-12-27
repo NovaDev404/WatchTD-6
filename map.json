@@ -352,5 +352,47 @@
       "spawnIntervalDecrease": 0.01,
       "minimumSpawnInterval": 0.3
     }
+  },
+  "monkeys": {
+    "dart": {
+      "id": "dart",
+      "name": "DART MONKEY",
+      "short": "DART",
+      "image": "dart_monkey.png",
+      "projectile": "dart.png",
+      "price": 200,
+      "rangeUnits": 32,
+      "reload": 0.62,
+      "damage": 1,
+      "projectileSpeed": 390,
+      "footprintRadius": 21,
+      "minTowerSpacing": 48,
+      "spriteWidth": 54,
+      "spriteHeight": 58,
+      "launchOffsetX": 6,
+      "launchOffsetY": -17,
+      "projectileSpawnOffset": 0,
+      "salvoCount": 1
+    },
+    "tack": {
+      "id": "tack",
+      "name": "TACK SHOOTER",
+      "short": "TACK",
+      "image": "tack_shooter.png",
+      "projectile": "tack.png",
+      "price": 280,
+      "rangeUnits": 23,
+      "reload": 0.88,
+      "damage": 1,
+      "projectileSpeed": 330,
+      "footprintRadius": 21,
+      "minTowerSpacing": 48,
+      "spriteWidth": 54,
+      "spriteHeight": 58,
+      "launchOffsetX": 0,
+      "launchOffsetY": 0,
+      "projectileSpawnOffset": 14,
+      "salvoCount": 8
+    }
   }
 }
