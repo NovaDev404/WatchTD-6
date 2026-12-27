@@ -174,7 +174,7 @@ Page({
     // gutter places world x=0 at screen x=50 without negative coordinates.
     this.scrollX = 0
     this.scrollY = 0
-    this.scrollTap = { down: false, moved: false, x: 0, y: 0, lastX: 0 }
+    this.scrollTap = { down: false, moved: false, x: 0, y: 0, lastX: 0, lastY: 0 }
     this.collisionMap = null
     this.balloonViews = []
     this.projectileViews = []
@@ -240,13 +240,12 @@ Page({
       y: VIEW_Y,
       w: SCREEN_W,
       h: VIEW_H,
-      scroll_enable: 1,
+      // One pan controller owns both axes. pos_x/pos_y are updated manually.
+      scroll_enable: 0,
       bounce: 0,
       pos_x: this.scrollX,
       pos_y: this.scrollY,
-      z_index: 0,
-      scroll_frame_func: () => this.clampMapScroll(),
-      scroll_complete_func: () => this.clampMapScroll()
+      z_index: 0
     })
 
     // Fixed screen-space overlay above the scrolling map. Tower picker widgets
@@ -343,9 +342,10 @@ Page({
 
     // A translucent filled range disk indicates the currently selected tower.
     this.selectionCircle = this.mapContainer.createWidget(widget.CIRCLE, {
-      center_x: MAP_LEFT_PAD,
-      center_y: 0,
-      radius: 100,
+      // Keep the hidden widget's initial bounds inside the image.
+      center_x: MAP_WIDTH / 2,
+      center_y: MAP_HEIGHT / 2,
+      radius: 1,
       color: 0x9be15d,
       alpha: 38
     })
@@ -481,11 +481,12 @@ Page({
   },
 
   maxScrollX() {
-    return Math.max(0, MAP_CONTENT_W * this.zoom - SCREEN_W)
+    // Match the rounded dimensions assigned to the image widget itself.
+    return Math.max(0, Math.round(MAP_WIDTH * this.zoom) - SCREEN_W)
   },
 
   maxScrollY() {
-    return Math.max(0, MAP_HEIGHT * this.zoom - VIEW_H)
+    return Math.max(0, Math.round(MAP_HEIGHT * this.zoom) - VIEW_H)
   },
 
   setZoom(nextZoom) {
@@ -531,6 +532,7 @@ Page({
     this.scrollTap.x = x
     this.scrollTap.y = y
     this.scrollTap.lastX = x
+    this.scrollTap.lastY = y
   },
 
   onMapMove(info) {
@@ -540,30 +542,28 @@ Page({
     const rawY = Number(info.y)
 
     const x = isFinite(rawX) ? rawX : this.scrollTap.lastX
-    const y = isFinite(rawY) ? rawY : this.scrollTap.y
+    const y = isFinite(rawY) ? rawY : this.scrollTap.lastY
 
-    // Detect dragging rather than tapping.
     if (distance(x, y, this.scrollTap.x, this.scrollTap.y) > 8) {
       this.scrollTap.moved = true
     }
 
-    // Manually implement horizontal panning.
-    // Match direct manipulation: the map follows the finger direction.
-    const dx = x - this.scrollTap.lastX
+    // Positive pos_x/pos_y mean further into the map. Dragging left/up
+    // therefore increases the offset, making the map follow the finger.
+    const dx = this.scrollTap.lastX - x
+    const dy = this.scrollTap.lastY - y
 
-    if (dx !== 0) {
-      this.scrollX = clamp(
-        this.scrollX + dx,
-        0,
-        this.maxScrollX()
-      )
-
+    if (dx !== 0 || dy !== 0) {
+      this.scrollX = clamp(this.scrollX + dx, 0, this.maxScrollX())
+      this.scrollY = clamp(this.scrollY + dy, 0, this.maxScrollY())
       this.mapContainer.setProperty(prop.MORE, {
-        pos_x: Math.round(this.scrollX)
+        pos_x: Math.round(this.scrollX),
+        pos_y: Math.round(this.scrollY)
       })
     }
 
     this.scrollTap.lastX = x
+    this.scrollTap.lastY = y
   },
 
   onMapUp(info) {
