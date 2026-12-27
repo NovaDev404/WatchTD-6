@@ -799,6 +799,7 @@ Page({
     this.selectedTower = this.towers.length - 1
     this.updateTowerView(tower)
     this.updateSelectionOverlay()
+    this.openSelectedTowerMenu()
     this.updateUi(true)
   },
 
