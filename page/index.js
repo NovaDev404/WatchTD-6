@@ -703,6 +703,7 @@ Page({
     const tower = {
       id: this.towers.length + 1,
       type: type.id,
+      projectile: type.projectile,
       x: worldX,
       y: worldY,
       cooldown: 0,
