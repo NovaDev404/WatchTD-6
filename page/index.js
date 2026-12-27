@@ -33,6 +33,38 @@ const MAX_PROJECTILE_VIEWS = MAX_TOWERS * GAME_MAP.settings.projectilesPerTower
 const RANGE_UNIT_PX = GAME_MAP.settings.rangeUnitPixels
 const TOWER_TYPES = Object.keys(GAME_MAP.monkeys).map((id) => GAME_MAP.monkeys[id])
 
+// Medium difficulty prices and the first two tiers of each upgrade path.
+const TOWER_UPGRADES = {
+  dart: [
+    { key: 'sharp', name: 'PATH 1', upgrades: [
+      { name: 'Sharp Shots', short: 'SHARP SHOTS', cost: 140, effect: 'Pierce +1', pierce: 3 },
+      { name: 'Razor Sharp Shots', short: 'RAZOR SHARP', cost: 200, effect: 'Pierce +2', pierce: 5 }
+    ] },
+    { key: 'quick', name: 'PATH 2', upgrades: [
+      { name: 'Quick Shots', short: 'QUICK SHOTS', cost: 100, effect: '15% faster', reload: 0.8075 },
+      { name: 'Very Quick Shots', short: 'VERY QUICK', cost: 190, effect: '33% faster', reload: 0.6365 }
+    ] },
+    { key: 'range', name: 'PATH 3', upgrades: [
+      { name: 'Long Range Darts', short: 'LONG RANGE', cost: 90, effect: 'Range +8', rangeUnits: 40 },
+      { name: 'Enhanced Eyesight', short: 'EYESIGHT', cost: 200, effect: 'Range +8, camo', rangeUnits: 48, canDetectCamo: true }
+    ] }
+  ],
+  tack: [
+    { key: 'fast', name: 'PATH 1', upgrades: [
+      { name: 'Faster Shooting', short: 'FASTER SHOTS', cost: 150, effect: '25% faster', reload: 0.84 },
+      { name: 'Even Faster Shooting', short: 'EVEN FASTER', cost: 300, effect: '33% faster', reload: 0.63 }
+    ] },
+    { key: 'long', name: 'PATH 2', upgrades: [
+      { name: 'Long Range Tacks', short: 'LONG RANGE', cost: 100, effect: 'Range +3.91', rangeUnits: 26.91 },
+      { name: 'Super Range Tacks', short: 'SUPER RANGE', cost: 225, effect: 'Range +3.91, pierce 4', rangeUnits: 30.82, pierce: 4 }
+    ] },
+    { key: 'tacks', name: 'PATH 3', upgrades: [
+      { name: 'More Tacks', short: 'MORE TACKS', cost: 110, effect: '10 per volley', shotsPerAttack: 10 },
+      { name: 'Even More Tacks', short: 'EVEN MORE', cost: 110, effect: '12 per volley', shotsPerAttack: 12 }
+    ] }
+  ]
+}
+
 function getMonkeyDefinition(id) {
   return GAME_MAP.monkeys[id] || null
 }
@@ -557,21 +589,19 @@ Page({
     this.towerPanelClose = this.createOverlayRect(322, 88, 44, 34, 0x743b48, false)
     this.towerPanelCloseText = this.createOverlayText(322, 92, 44, 26, 'X', 17, 0xffffff, false)
     this.towerUpgradeButtons = []
-    const upgradeRows = [
-      { key: 'power', label: 'POWER', y: 137 },
-      { key: 'speed', label: 'SPEED', y: 190 },
-      { key: 'range', label: 'RANGE', y: 243 }
-    ]
-    for (let i = 0; i < upgradeRows.length; i += 1) {
-      const row = upgradeRows[i]
-      const bg = this.createOverlayRect(24, row.y, 342, 45, 0x315b83, false)
-      const label = this.createOverlayText(34, row.y + 3, 322, 38, row.label, 14, 0xffffff, false)
-      label.setEnable(false)
-      bg.addEventListener(event.CLICK_UP, () => this.buyTowerUpgrade(row.key))
-      this.towerUpgradeButtons.push({ bg, label, key: row.key })
+    for (let pathIndex = 0; pathIndex < 3; pathIndex += 1) {
+      for (let tierIndex = 0; tierIndex < 2; tierIndex += 1) {
+        const x = tierIndex === 0 ? 24 : 196
+        const y = 132 + pathIndex * 59
+        const bg = this.createOverlayRect(x, y, 166, 48, 0x315b83, false)
+        const label = this.createOverlayText(x + 4, y + 4, 158, 40, '', 12, 0xffffff, false)
+        label.setEnable(false)
+        bg.addEventListener(event.CLICK_UP, () => this.buyTowerUpgrade(pathIndex, tierIndex))
+        this.towerUpgradeButtons.push({ bg, label, pathIndex, tierIndex })
+      }
     }
-    this.towerSellBg = this.createOverlayRect(24, 302, 342, 48, 0x85434a, false)
-    this.towerSellText = this.createOverlayText(34, 308, 322, 36, 'SELL TOWER', 16, 0xffffff, false)
+    this.towerSellBg = this.createOverlayRect(24, 313, 342, 43, 0x85434a, false)
+    this.towerSellText = this.createOverlayText(34, 317, 322, 34, 'SELL TOWER', 15, 0xffffff, false)
     this.towerSellText.setEnable(false)
     this.towerPanelCloseText.setEnable(false)
     this.towerPanelTitle.setEnable(false)
@@ -786,11 +816,14 @@ Page({
       cooldown: 0,
       angle: 0,
       view,
-      upgrades: { power: 0, speed: 0, range: 0 },
+      upgrades: {},
       upgradeSpent: 0,
       damage: type.damage,
       reload: type.reload,
-      rangeUnits: type.rangeUnits
+      rangeUnits: type.rangeUnits,
+      pierce: type.pierce,
+      shotsPerAttack: type.shotsPerAttack || type.salvoCount,
+      canDetectCamo: type.canDetectCamo
     }
     this.towers.push(tower)
     this.towerViews.push(view)
@@ -840,40 +873,62 @@ Page({
     const tower = this.towers[this.selectedTower]
     if (!tower) return
     const type = getMonkeyDefinition(tower.type)
-    setText(this.towerPanelTitle, type.name)
-    const paths = [
-      { key: 'power', label: 'POWER', costs: [100, 180, 300], effect: 'damage +' },
-      { key: 'speed', label: 'speed', costs: [120, 200, 320], effect: 'reload faster' },
-      { key: 'range', label: 'RANGE', costs: [90, 170, 280], effect: 'range +' }
-    ]
-    for (let i = 0; i < paths.length; i += 1) {
-      const path = paths[i]
-      const tier = tower.upgrades[path.key]
-      const cost = path.costs[tier]
+    const paths = TOWER_UPGRADES[tower.type] || []
+    const selectedPathCount = Object.keys(tower.upgrades).filter((key) => tower.upgrades[key] > 0).length
+    setText(this.towerPanelTitle, type.name + '  $' + (type.price + tower.upgradeSpent))
+
+    for (let i = 0; i < this.towerUpgradeButtons.length; i += 1) {
       const button = this.towerUpgradeButtons[i]
-      setText(button.label, tier >= 3 ? path.label + ' MAXED 3/3' :
-        path.label + ' ' + tier + '/3  $' + cost + '  ' + path.effect)
-      button.bg.setProperty(prop.MORE, { color: tier >= 3 ? 0x344454 : (this.money >= cost ? 0x315b83 : 0x55505a) })
+      const path = paths[button.pathIndex]
+      const upgrade = path && path.upgrades[button.tierIndex]
+      if (!upgrade) {
+        setText(button.label, '')
+        button.bg.setProperty(prop.MORE, { color: 0x344454 })
+        continue
+      }
+
+      const currentTier = tower.upgrades[path.key] || 0
+      const owned = currentTier > button.tierIndex
+      const nextInPath = currentTier === button.tierIndex
+      const pathLocked = currentTier === 0 && selectedPathCount >= 2
+      const affordable = this.money >= upgrade.cost
+      let label = upgrade.short + ' $' + upgrade.cost
+      if (owned) label = 'OWNED  ' + upgrade.short
+      else if (!nextInPath) label = 'LOCKED  ' + upgrade.short
+      else if (pathLocked) label = '2 PATH LIMIT'
+      else if (!affordable) label = upgrade.short + ' $' + upgrade.cost
+      setText(button.label, label)
+      const color = owned ? 0x28634b : (pathLocked || !nextInPath ? 0x344454 : (affordable ? 0x315b83 : 0x55505a))
+      button.bg.setProperty(prop.MORE, { color })
     }
-    const rate = GAME_MAP.difficulty.modes[GAME_MAP.difficulty.selected].sellBackRate
-    const refund = Math.floor(type.price * rate) + Math.floor(tower.upgradeSpent * rate)
-    setText(this.towerSellText, 'SELL TOWER  +$' + refund)
+
+    const refund = Math.floor((type.price + tower.upgradeSpent) * 0.7)
+    setText(this.towerSellText, 'SELL TOWER  +$' + refund + '  (70%)')
   },
 
-  buyTowerUpgrade(path) {
+  buyTowerUpgrade(pathIndex, tierIndex) {
     const tower = this.towers[this.selectedTower]
     if (!tower) return
-    const costs = { power: [100, 180, 300], speed: [120, 200, 320], range: [90, 170, 280] }
-    const tier = tower.upgrades[path]
-    if (tier === undefined || tier >= 3) return
-    const cost = costs[path][tier]
-    if (this.money < cost) return
-    this.money -= cost
-    tower.upgradeSpent += cost
-    tower.upgrades[path] += 1
-    if (path === 'power') tower.damage += 1
-    if (path === 'speed') tower.reload = Math.max(0.25, tower.reload * 0.82)
-    if (path === 'range') tower.rangeUnits += 4
+    const paths = TOWER_UPGRADES[tower.type] || []
+    const path = paths[pathIndex]
+    const upgrade = path && path.upgrades[tierIndex]
+    if (!upgrade) return
+
+    const currentTier = tower.upgrades[path.key] || 0
+    const selectedPathCount = Object.keys(tower.upgrades).filter((key) => tower.upgrades[key] > 0).length
+    if (currentTier !== tierIndex || currentTier >= 2) return
+    if (currentTier === 0 && selectedPathCount >= 2) return
+    if (this.money < upgrade.cost) return
+
+    this.money -= upgrade.cost
+    tower.upgradeSpent += upgrade.cost
+    tower.upgrades[path.key] = currentTier + 1
+    if (upgrade.damage !== undefined) tower.damage = upgrade.damage
+    if (upgrade.pierce !== undefined) tower.pierce = upgrade.pierce
+    if (upgrade.reload !== undefined) tower.reload = upgrade.reload
+    if (upgrade.rangeUnits !== undefined) tower.rangeUnits = upgrade.rangeUnits
+    if (upgrade.shotsPerAttack !== undefined) tower.shotsPerAttack = upgrade.shotsPerAttack
+    if (upgrade.canDetectCamo) tower.canDetectCamo = true
     this.updateSelectedTowerMenu()
     this.updateSelectionOverlay()
     this.updateUi(true)
@@ -884,8 +939,7 @@ Page({
     const tower = this.towers[index]
     if (!tower) return
     const type = getMonkeyDefinition(tower.type)
-    const rate = GAME_MAP.difficulty.modes[GAME_MAP.difficulty.selected].sellBackRate
-    const refund = Math.floor(type.price * rate) + Math.floor(tower.upgradeSpent * rate)
+    const refund = Math.floor((type.price + tower.upgradeSpent) * 0.7)
     if (tower.view) deleteWidget(tower.view)
     this.towers.splice(index, 1)
     this.towerViews = this.towers.map((item) => item.view)
@@ -1150,12 +1204,15 @@ Page({
       targetId: isTack ? 0 : target.id,
       towerType: tower.type,
       towerId: tower.id,
-      speed: getMonkeyDefinition(tower.type).projectileSpeed,
+      speed: monkey.projectileSpeed,
+      damage: tower.damage || monkey.damage,
+      remainingPierce: Math.max(1, tower.pierce || monkey.pierce || 1),
+      hitBalloonIds: [],
       vx: directionX,
       vy: directionY,
       angle,
       travelled: 0,
-      maxDistance: isTack ? Math.max(0, towerRangePx(monkey) - launchRadius) : 0,
+      maxDistance: isTack ? Math.max(0, (tower.rangeUnits || monkey.rangeUnits) * RANGE_UNIT_PX - launchRadius) : 0,
       viewSlot: slot
     })
     return true
@@ -1164,8 +1221,9 @@ Page({
   createTackSalvo(tower) {
     // Eight launch points, evenly spaced around the Tack Shooter.
     const monkey = getMonkeyDefinition(tower.type)
-    const angleStep = 360 / monkey.salvoCount
-    for (let i = 0; i < monkey.salvoCount; i += 1) {
+    const salvoCount = tower.shotsPerAttack || monkey.salvoCount
+    const angleStep = 360 / salvoCount
+    for (let i = 0; i < salvoCount; i += 1) {
       this.createProjectile(tower, null, i * angleStep)
     }
   },
@@ -1479,6 +1537,7 @@ Page({
             oldX, oldY,
             projectile.x, projectile.y
           )
+          if (projectile.hitBalloonIds.indexOf(balloon.id) !== -1) continue
           if (hitDistance <= GAME_MAP.settings.tackHitRadius && hitDistance < closestHit) {
             closestHit = hitDistance
             hitIndex = b
@@ -1487,12 +1546,18 @@ Page({
 
         if (hitIndex >= 0) {
           const balloon = this.balloons[hitIndex]
-          if (this.popBalloon(balloon, ((this.towers.find((item) => item.id === projectile.towerId) || {}).damage || getMonkeyDefinition(projectile.towerType).damage))) {
+          if (this.popBalloon(balloon, projectile.damage)) {
             this.freeBalloon(balloon)
             this.balloons.splice(hitIndex, 1)
           }
-          this.freeProjectile(projectile)
-          this.projectiles.splice(i, 1)
+          projectile.hitBalloonIds.push(balloon.id)
+          projectile.remainingPierce -= 1
+          if (projectile.remainingPierce <= 0) {
+            this.freeProjectile(projectile)
+            this.projectiles.splice(i, 1)
+          } else {
+            this.updateProjectileView(projectile)
+          }
         } else if (projectile.travelled >= projectile.maxDistance) {
           this.freeProjectile(projectile)
           this.projectiles.splice(i, 1)
@@ -1504,7 +1569,8 @@ Page({
 
       let target = null
       for (let b = 0; b < this.balloons.length; b += 1) {
-        if (this.balloons[b].id === projectile.targetId) {
+        if (this.balloons[b].id === projectile.targetId &&
+            projectile.hitBalloonIds.indexOf(this.balloons[b].id) === -1) {
           target = this.balloons[b]
           break
         }
@@ -1522,11 +1588,33 @@ Page({
       if (!isFinite(d) || d <= step + GAME_MAP.settings.balloonHitRadius) {
         for (let b = 0; b < this.balloons.length; b += 1) {
           if (this.balloons[b].id === target.id) {
-            if (this.popBalloon(this.balloons[b], getMonkeyDefinition(projectile.towerType).damage)) {
-              this.freeBalloon(this.balloons[b])
+            const hitBalloon = this.balloons[b]
+            if (this.popBalloon(hitBalloon, projectile.damage)) {
+              this.freeBalloon(hitBalloon)
               this.balloons.splice(b, 1)
             }
+            projectile.hitBalloonIds.push(hitBalloon.id)
+            projectile.remainingPierce -= 1
             break
+          }
+        }
+        if (projectile.remainingPierce > 0) {
+          const tower = this.towers.find((item) => item.id === projectile.towerId)
+          let nextTarget = null
+          let nearest = Infinity
+          const maxRange = tower ? (tower.rangeUnits || getMonkeyDefinition(tower.type).rangeUnits) * RANGE_UNIT_PX : Infinity
+          for (let b = 0; b < this.balloons.length; b += 1) {
+            const candidate = this.balloons[b]
+            if (candidate.hidden || projectile.hitBalloonIds.indexOf(candidate.id) !== -1) continue
+            const candidateDistance = distance(tower ? tower.x : projectile.x, tower ? tower.y : projectile.y, candidate.x, candidate.y)
+            if (candidateDistance <= maxRange && candidateDistance < nearest) {
+              nearest = candidateDistance
+              nextTarget = candidate
+            }
+          }
+          if (nextTarget) {
+            projectile.targetId = nextTarget.id
+            continue
           }
         }
         this.freeProjectile(projectile)
