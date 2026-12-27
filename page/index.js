@@ -488,10 +488,10 @@ Page({
         color: 0x263d56
       })
       const cardImage = this.menuList.createWidget(widget.IMG, {
-        x: 25,
-        y: rowY + 9,
-        w: 70,
-        h: 70,
+        x: 22,
+        y: rowY + 6,
+        w: 76,
+        h: 76,
         src: type.image,
         auto_scale: true
       })
@@ -734,8 +734,8 @@ Page({
     const view = this.mapContainer.createWidget(widget.IMG, {
       x: 0,
       y: 0,
-      w: 48,
-      h: 52,
+      w: 54,
+      h: 58,
       src: type.image,
       auto_scale: true
     })
@@ -763,7 +763,7 @@ Page({
   selectTowerAt(worldX, worldY) {
     let selected = -1
     for (let i = this.towers.length - 1; i >= 0; i -= 1) {
-      if (distance(worldX, worldY, this.towers[i].x, this.towers[i].y) <= 27) {
+      if (distance(worldX, worldY, this.towers[i].x, this.towers[i].y) <= 30) {
         selected = i
         break
       }
@@ -1044,11 +1044,11 @@ Page({
   updateTowerView(tower) {
     if (!tower || !tower.view) return
     const p = this.worldToContainer(tower.x, tower.y)
-    setWidgetGeometry(tower.view, p.x - this.scrollX - 24 * this.zoom, p.y - this.scrollY - 26 * this.zoom, 48 * this.zoom, 52 * this.zoom)
+    setWidgetGeometry(tower.view, p.x - this.scrollX - 27 * this.zoom, p.y - this.scrollY - 29 * this.zoom, 54 * this.zoom, 58 * this.zoom)
     tower.view.setProperty(prop.MORE, {
       angle: tower.type === 'dart' ? tower.angle : 0,
-      center_x: 24 * this.zoom,
-      center_y: 26 * this.zoom
+      center_x: 27 * this.zoom,
+      center_y: 29 * this.zoom
     })
   },
 
