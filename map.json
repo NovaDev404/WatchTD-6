@@ -1,0 +1,354 @@
+{
+  "settings": {
+    "startingMoney": 650,
+    "startingLives": 50,
+    "baseBalloonSpeed": 29,
+    "spawnInterval": 0.82,
+    "maxBalloonViews": 20,
+    "dartProjectileSpeed": 390,
+    "tackProjectileSpeed": 330,
+    "balloonHitRadius": 7,
+    "tackHitRadius": 15
+  },
+  "balloons": {
+    "red": {
+      "name": "Red",
+      "image": "balloon_red.png",
+      "speedMultiplier": 1,
+      "inside": null,
+      "cashPerPop": 10,
+      "leakDamage": 1
+    },
+    "blue": {
+      "name": "Blue",
+      "image": "balloon_blue.png",
+      "speedMultiplier": 1.15,
+      "inside": "red",
+      "cashPerPop": 10,
+      "leakDamage": 2
+    },
+    "green": {
+      "name": "Green",
+      "image": "balloon_green.png",
+      "speedMultiplier": 1.3,
+      "inside": "blue",
+      "cashPerPop": 10,
+      "leakDamage": 3
+    },
+    "yellow": {
+      "name": "Yellow",
+      "image": "balloon_yellow.png",
+      "speedMultiplier": 1.6,
+      "inside": "green",
+      "cashPerPop": 10,
+      "leakDamage": 4
+    }
+  },
+  "waves": [
+    {
+      "spawnInterval": 0.82,
+      "speedMultiplier": 1,
+      "reward": 40,
+      "spawns": [
+        {
+          "type": "red",
+          "count": 10
+        }
+      ]
+    },
+    {
+      "spawnInterval": 0.8,
+      "speedMultiplier": 1.02,
+      "reward": 45,
+      "spawns": [
+        {
+          "type": "red",
+          "count": 8
+        },
+        {
+          "type": "blue",
+          "count": 4
+        }
+      ]
+    },
+    {
+      "spawnInterval": 0.78,
+      "speedMultiplier": 1.04,
+      "reward": 50,
+      "spawns": [
+        {
+          "type": "red",
+          "count": 8
+        },
+        {
+          "type": "blue",
+          "count": 8
+        }
+      ]
+    },
+    {
+      "spawnInterval": 0.78,
+      "speedMultiplier": 1.06,
+      "reward": 55,
+      "spawns": [
+        {
+          "type": "blue",
+          "count": 12
+        }
+      ]
+    },
+    {
+      "spawnInterval": 0.76,
+      "speedMultiplier": 1.08,
+      "reward": 60,
+      "spawns": [
+        {
+          "type": "red",
+          "count": 8
+        },
+        {
+          "type": "blue",
+          "count": 8
+        },
+        {
+          "type": "green",
+          "count": 4
+        }
+      ]
+    },
+    {
+      "spawnInterval": 0.75,
+      "speedMultiplier": 1.1,
+      "reward": 65,
+      "spawns": [
+        {
+          "type": "blue",
+          "count": 10
+        },
+        {
+          "type": "green",
+          "count": 8
+        }
+      ]
+    },
+    {
+      "spawnInterval": 0.74,
+      "speedMultiplier": 1.12,
+      "reward": 70,
+      "spawns": [
+        {
+          "type": "green",
+          "count": 14
+        }
+      ]
+    },
+    {
+      "spawnInterval": 0.73,
+      "speedMultiplier": 1.14,
+      "reward": 75,
+      "spawns": [
+        {
+          "type": "red",
+          "count": 8
+        },
+        {
+          "type": "blue",
+          "count": 8
+        },
+        {
+          "type": "green",
+          "count": 8
+        }
+      ]
+    },
+    {
+      "spawnInterval": 0.72,
+      "speedMultiplier": 1.16,
+      "reward": 80,
+      "spawns": [
+        {
+          "type": "green",
+          "count": 16
+        },
+        {
+          "type": "yellow",
+          "count": 4
+        }
+      ]
+    },
+    {
+      "spawnInterval": 0.7,
+      "speedMultiplier": 1.18,
+      "reward": 85,
+      "spawns": [
+        {
+          "type": "blue",
+          "count": 10
+        },
+        {
+          "type": "green",
+          "count": 12
+        },
+        {
+          "type": "yellow",
+          "count": 6
+        }
+      ]
+    },
+    {
+      "spawnInterval": 0.69,
+      "speedMultiplier": 1.2,
+      "reward": 90,
+      "spawns": [
+        {
+          "type": "green",
+          "count": 12
+        },
+        {
+          "type": "yellow",
+          "count": 12
+        }
+      ]
+    },
+    {
+      "spawnInterval": 0.68,
+      "speedMultiplier": 1.22,
+      "reward": 95,
+      "spawns": [
+        {
+          "type": "yellow",
+          "count": 18
+        }
+      ]
+    },
+    {
+      "spawnInterval": 0.67,
+      "speedMultiplier": 1.24,
+      "reward": 100,
+      "spawns": [
+        {
+          "type": "blue",
+          "count": 8
+        },
+        {
+          "type": "green",
+          "count": 12
+        },
+        {
+          "type": "yellow",
+          "count": 12
+        }
+      ]
+    },
+    {
+      "spawnInterval": 0.66,
+      "speedMultiplier": 1.26,
+      "reward": 105,
+      "spawns": [
+        {
+          "type": "green",
+          "count": 10
+        },
+        {
+          "type": "yellow",
+          "count": 18
+        }
+      ]
+    },
+    {
+      "spawnInterval": 0.65,
+      "speedMultiplier": 1.28,
+      "reward": 110,
+      "spawns": [
+        {
+          "type": "yellow",
+          "count": 24
+        }
+      ]
+    },
+    {
+      "spawnInterval": 0.64,
+      "speedMultiplier": 1.3,
+      "reward": 115,
+      "spawns": [
+        {
+          "type": "green",
+          "count": 12
+        },
+        {
+          "type": "yellow",
+          "count": 20
+        }
+      ]
+    },
+    {
+      "spawnInterval": 0.63,
+      "speedMultiplier": 1.32,
+      "reward": 120,
+      "spawns": [
+        {
+          "type": "yellow",
+          "count": 28
+        }
+      ]
+    },
+    {
+      "spawnInterval": 0.62,
+      "speedMultiplier": 1.35,
+      "reward": 130,
+      "spawns": [
+        {
+          "type": "red",
+          "count": 10
+        },
+        {
+          "type": "blue",
+          "count": 12
+        },
+        {
+          "type": "green",
+          "count": 16
+        },
+        {
+          "type": "yellow",
+          "count": 12
+        }
+      ]
+    },
+    {
+      "spawnInterval": 0.6,
+      "speedMultiplier": 1.38,
+      "reward": 140,
+      "spawns": [
+        {
+          "type": "green",
+          "count": 16
+        },
+        {
+          "type": "yellow",
+          "count": 24
+        }
+      ]
+    },
+    {
+      "spawnInterval": 0.58,
+      "speedMultiplier": 1.42,
+      "reward": 160,
+      "spawns": [
+        {
+          "type": "yellow",
+          "count": 40
+        }
+      ]
+    }
+  ],
+  "progression": {
+    "endless": {
+      "balloonCountMultiplier": 1.1,
+      "speedIncreasePerWave": 0.04,
+      "rewardIncreasePerWave": 15,
+      "spawnIntervalDecrease": 0.01,
+      "minimumSpawnInterval": 0.3
+    }
+  }
+}
