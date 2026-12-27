@@ -8,16 +8,7 @@ export const COLLISION_RLE_BASE64 = "MgFFA4oBMgFFA4oBMgFFA4oBMgFFA4oBMgFBA44BMgF
 export const MAP_ROUTE_REVEAL_X = 36
 export const MAP_ROUTE = [
   [-24.0,213.0],
-  [7.3,216.5],
-  [32.0,223.0],
-  [49.0,211.9],
-  [216.0,211.9],
-  [251.0,215.1],
-  [258.0,212.6],
-  [279.0,211.9],
-  [329.0,211.9],
-  [348.0,214.9],
-  [363.0,212.2],
+  [363.0,213.0],
   [375.6,205.1],
   [381.1,194.0],
   [384.0,180.0],
