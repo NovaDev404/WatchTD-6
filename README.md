@@ -5,7 +5,7 @@ A small tower-defence game for the **Amazfit Bip 6**, built with **Zepp OS 3.0**
 <details>
 <summary>Project status</summary>
 
-- App version: **1.1.0** (version code **6**)
+- App version: **1.1.1** (version code **7**)
 - Target: Amazfit Bip 6
 - Runtime: Zepp OS 3.0
 - This is an independent tower-defence project, not an official Bloons TD 6 port.
@@ -23,7 +23,7 @@ A small tower-defence game for the **Amazfit Bip 6**, built with **Zepp OS 3.0**
 - Tack Shooter fires eight tacks in evenly spaced directions.
 - Selected towers display a range circle.
 - Tower range scales with map zoom.
-- Balloon waves, money, lives, round display, pause/resume, next-round and retry controls.
+- Data-driven balloon waves, layered balloon pops, configurable cash rewards, lives, round display, pause/resume, next-round and retry controls.
 - Native Zepp UI widgets for the map, actors and interface; the map and actors are not drawn on a canvas.
 
 ## Tower details
@@ -36,6 +36,19 @@ A small tower-defence game for the **Amazfit Bip 6**, built with **Zepp OS 3.0**
 Range is stored in game units. At the calibrated 1× map zoom, one range unit corresponds to **2.5 source-map pixels**. The displayed range is multiplied by the current map zoom, so the circle and targeting distance remain consistent as the map is zoomed.
 
 Tower definitions are in `page/index.js` in the `TOWER_TYPES` array. The shared conversion is handled by `towerRangePx()`.
+
+## Level and wave configuration
+
+All level gameplay data lives in the root `map.json`. You can change the level without editing the game loop.
+
+- `settings`: starting money/lives, base balloon speed, default spawn interval, actor limits, projectile speeds and hit radii.
+- `balloons`: each balloon's image, speed multiplier, inner balloon, cash earned for each layer popped and lives lost if it escapes.
+- `waves`: waves in order. Each wave has a spawn interval, speed multiplier, completion reward and an ordered list of balloon groups. Groups spawn in the exact order they appear; each group's `count` repeats that balloon type.
+- `progression.endless`: scaling applied after the 20 authored waves, including balloon counts, speed, reward and minimum spawn interval.
+
+For example, a blue balloon has `inside: "red"`. The first hit awards the blue balloon's `cashPerPop` and changes it into a red balloon at the same position. The next hit awards the red balloon's reward and removes it. Green contains blue, and yellow contains green, so their full layers are popped one at a time.
+
+A wave's `speedMultiplier` multiplies the balloon type's own `speedMultiplier` and the global `baseBalloonSpeed`. Its `reward` is paid once when every balloon in that wave has either been popped or escaped. The current wave's spawn sequence, speed and reward are read from this file.
 
 ## Map assets
 
