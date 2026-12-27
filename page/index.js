@@ -170,8 +170,8 @@ Page({
     this.mapImage = null
     this.timer = null
     this.zoom = 1
-    // At zoom 1, (0, 0) reproduces the old camera (-50, 0): the 50 px
-    // gutter places world x=0 at screen x=50 without negative coordinates.
+    // Camera offsets are positive distances into the image. The map image
+    // itself is positioned at (-scrollX, -scrollY) inside the fixed viewport.
     this.scrollX = 0
     this.scrollY = 0
     this.scrollTap = { down: false, moved: false, x: 0, y: 0, lastX: 0, lastY: 0 }
@@ -243,11 +243,9 @@ Page({
       y: VIEW_Y,
       w: SCREEN_W,
       h: VIEW_H,
-      // One pan controller owns both axes. pos_x/pos_y are updated manually.
+      // The viewport never scrolls; the map image is moved directly inside it.
       scroll_enable: 0,
       bounce: 0,
-      pos_x: this.scrollX,
-      pos_y: this.scrollY,
       z_index: 0
     })
 
@@ -276,7 +274,7 @@ Page({
     })
 
     this.mapImage = this.mapContainer.createWidget(widget.IMG, {
-      x: MAP_LEFT_PAD,
+      x: 0,
       y: 0,
       w: MAP_WIDTH,
       h: MAP_HEIGHT,
@@ -287,7 +285,6 @@ Page({
     this.createActorPools()
     this.createGameUi()
     this.applyZoomToMap()
-    this.mapContainer.setProperty(prop.MORE, { pos_x: this.scrollX, pos_y: this.scrollY })
     this.updateAllActorViews()
     this.updateUi(true)
 
@@ -512,24 +509,23 @@ Page({
     if (!this.mapContainer) return
     const x = clamp(this.scrollX, 0, this.maxScrollX())
     const y = clamp(this.scrollY, 0, this.maxScrollY())
-    if (Math.abs(x - this.scrollX) > 0.5 || Math.abs(y - this.scrollY) > 0.5) {
-      this.scrollX = x
-      this.scrollY = y
-      this.mapContainer.setProperty(prop.MORE, {
-        pos_x: Math.round(x),
-        pos_y: Math.round(y)
-      })
-    } else {
-      this.scrollX = x
-      this.scrollY = y
+    const changed = Math.abs(x - this.scrollX) > 0.5 || Math.abs(y - this.scrollY) > 0.5
+    this.scrollX = x
+    this.scrollY = y
+    if (changed) {
+      this.applyZoomToMap()
+      this.updateAllActorViews()
+      this.updateSelectionOverlay()
     }
   },
 
   applyZoomToMap() {
     if (!this.mapContainer || !this.mapImage) return
     this.mapImage.setProperty(prop.MORE, {
-      x: Math.round(MAP_LEFT_PAD * this.zoom),
-      y: 0,
+      // Direct positioning avoids VIEW_CONTAINER scroll offset direction and
+      // extent quirks. The image edge is clamped to the viewport edge.
+      x: -Math.round(this.scrollX),
+      y: -Math.round(this.scrollY),
       w: Math.round(MAP_WIDTH * this.zoom),
       h: Math.round(MAP_HEIGHT * this.zoom),
       auto_scale: true
@@ -555,7 +551,7 @@ Page({
     this.applyZoomToMap()
     this.scrollX = clamp(centreWorldX * this.zoom - SCREEN_W / 2, 0, this.maxScrollX())
     this.scrollY = clamp(centreWorldY * this.zoom - VIEW_H / 2, 0, this.maxScrollY())
-    this.mapContainer.setProperty(prop.MORE, { pos_x: this.scrollX, pos_y: this.scrollY })
+    this.applyZoomToMap()
     this.updateAllActorViews()
     this.updateSelectionOverlay()
   },
@@ -604,18 +600,16 @@ Page({
       this.scrollTap.moved = true
     }
 
-    // Positive pos_x/pos_y mean further into the map. Dragging left/up
-    // therefore increases the offset, making the map follow the finger.
-    const dx = x - this.scrollTap.lastX
+    // Move the image in the same direction as the finger on both axes.
+    // Camera offsets therefore change opposite to the finger movement.
+    const dx = this.scrollTap.lastX - x
     const dy = this.scrollTap.lastY - y
 
     if (dx !== 0 || dy !== 0) {
       this.scrollX = clamp(this.scrollX + dx, 0, this.maxScrollX())
       this.scrollY = clamp(this.scrollY + dy, 0, this.maxScrollY())
-      this.mapContainer.setProperty(prop.MORE, {
-        pos_x: Math.round(this.scrollX),
-        pos_y: Math.round(this.scrollY)
-      })
+      this.applyZoomToMap()
+      this.updateAllActorViews()
       this.updateSelectionOverlay()
     }
 
@@ -889,7 +883,7 @@ Page({
   updateTowerView(tower) {
     if (!tower || !tower.view) return
     const p = this.worldToContainer(tower.x, tower.y)
-    setWidgetGeometry(tower.view, p.x - 24 * this.zoom, p.y - 26 * this.zoom, 48 * this.zoom, 52 * this.zoom)
+    setWidgetGeometry(tower.view, p.x - this.scrollX - 24 * this.zoom, p.y - this.scrollY - 26 * this.zoom, 48 * this.zoom, 52 * this.zoom)
   },
 
   updateBalloonView(balloon) {
@@ -901,7 +895,7 @@ Page({
       return
     }
     const p = this.worldToContainer(balloon.x, balloon.y)
-    setWidgetGeometry(slot.widget, p.x - 14 * this.zoom, p.y - 17 * this.zoom, 28 * this.zoom, 34 * this.zoom)
+    setWidgetGeometry(slot.widget, p.x - this.scrollX - 14 * this.zoom, p.y - this.scrollY - 17 * this.zoom, 28 * this.zoom, 34 * this.zoom)
     slot.widget.setProperty(prop.VISIBLE, true)
   },
 
@@ -910,7 +904,7 @@ Page({
     const slot = this.projectileViews[projectile.viewSlot]
     if (!slot || slot.projectileId !== projectile.id) return
     const p = this.worldToContainer(projectile.x, projectile.y)
-    setWidgetGeometry(slot.widget, p.x - 6 * this.zoom, p.y - 6 * this.zoom, 12 * this.zoom, 12 * this.zoom)
+    setWidgetGeometry(slot.widget, p.x - this.scrollX - 6 * this.zoom, p.y - this.scrollY - 6 * this.zoom, 12 * this.zoom, 12 * this.zoom)
   },
 
   updateAllActorViews() {
