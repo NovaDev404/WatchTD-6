@@ -392,9 +392,7 @@ Page({
     // Full-screen tower catalogue. The list is independently scrollable and
     // its cards are generated from TOWER_TYPES for easy future expansion.
     this.menuScreenBg = this.createOverlayRect(0, 0, SCREEN_W, SCREEN_H, 0x0b1422, false)
-    this.menuScreenBg.setEnable(false)
     this.menuHeaderBg = this.createOverlayRect(0, 0, SCREEN_W, 64, 0x14243a, false)
-    this.menuHeaderBg.setEnable(false)
     this.menuTitle = this.createOverlayText(18, 12, 250, 40, 'MONKEY TOWERS', 22, 0xffffff, false)
     this.menuTitle.setEnable(false)
     this.menuCloseBg = this.createOverlayRect(322, 10, 56, 44, 0x743b48, false)
@@ -462,7 +460,6 @@ Page({
     }
 
     this.menuFooterBg = this.createOverlayRect(0, 402, SCREEN_W, 48, 0x14243a, false)
-    this.menuFooterBg.setEnable(false)
     this.menuFeedback = this.createOverlayText(14, 408, 362, 34, 'SELECT A MONKEY', 13, 0xd5e3ef, false)
     this.menuFeedback.setEnable(false)
 
