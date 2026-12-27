@@ -942,7 +942,17 @@ Page({
     const radians = heading * Math.PI / 180
     const directionX = Math.sin(radians)
     const directionY = -Math.cos(radians)
-    const launchRadius = isTack ? 14 : 12
+    // Dart Monkey's hand/dart sits above and slightly right of the
+    // sprite centre in its unrotated artwork. Rotate that local offset with
+    // the monkey so each dart visibly leaves from its hand while aiming.
+    const launchRadius = isTack ? 14 : 0
+    const handOffsetX = isTack ? 0 : 6
+    const handOffsetY = isTack ? 0 : -17
+    const towerRadians = (tower.angle || 0) * Math.PI / 180
+    const launchOffsetX = handOffsetX * Math.cos(towerRadians) - handOffsetY * Math.sin(towerRadians)
+    const launchOffsetY = handOffsetX * Math.sin(towerRadians) + handOffsetY * Math.cos(towerRadians)
+    const launchX = tower.x + launchOffsetX + directionX * launchRadius
+    const launchY = tower.y + launchOffsetY + directionY * launchRadius
 
     let slot = -1
     for (let i = 0; i < this.projectileViews.length; i += 1) {
@@ -984,8 +994,8 @@ Page({
     this.projectiles.push({
       id,
       kind: isTack ? 'tack' : 'dart',
-      x: tower.x + directionX * launchRadius,
-      y: tower.y + directionY * launchRadius,
+      x: launchX,
+      y: launchY,
       targetId: isTack ? 0 : target.id,
       speed: isTack ? 330 : 390,
       vx: directionX,
