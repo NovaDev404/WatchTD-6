@@ -22,8 +22,8 @@ const MAP_CONTENT_W = MAP_WIDTH
 const MIN_ZOOM = 0.75
 const MAX_ZOOM = 1.55
 const MAX_BALLOON_VIEWS = GAME_MAP.settings.maxBalloonViews
-const MAX_TOWERS = 20
-const MAX_PROJECTILE_VIEWS = MAX_TOWERS * 8
+const MAX_TOWERS = GAME_MAP.settings.maxTowers
+const MAX_PROJECTILE_VIEWS = MAX_TOWERS * GAME_MAP.settings.projectilesPerTower
 // Tower range is stored in BTD-style units. At the calibration zoom (1x),
 // one range unit equals 2.5 source-map pixels. The display scales with map zoom.
 const RANGE_UNIT_PX = 2.5
@@ -1024,7 +1024,7 @@ Page({
       x: launchX,
       y: launchY,
       targetId: isTack ? 0 : target.id,
-      speed: isTack ? 330 : 390,
+      speed: isTack ? GAME_MAP.settings.tackProjectileSpeed : GAME_MAP.settings.dartProjectileSpeed,
       vx: directionX,
       vy: directionY,
       angle,
@@ -1149,7 +1149,7 @@ Page({
     const endless = GAME_MAP.progression.endless
     return {
       spawnInterval: Math.max(endless.minimumSpawnInterval,
-        base.spawnInterval - extra * endless.spawnIntervalDecrease),
+        (base.spawnInterval || GAME_MAP.settings.spawnInterval) - extra * endless.spawnIntervalDecrease),
       speedMultiplier: base.speedMultiplier + extra * endless.speedIncreasePerWave,
       reward: base.reward + extra * endless.rewardIncreasePerWave,
       spawns: base.spawns.map((entry) => ({
@@ -1317,7 +1317,7 @@ Page({
             oldX, oldY,
             projectile.x, projectile.y
           )
-          if (hitDistance <= 15 && hitDistance < closestHit) {
+          if (hitDistance <= GAME_MAP.settings.tackHitRadius && hitDistance < closestHit) {
             closestHit = hitDistance
             hitIndex = b
           }
@@ -1357,7 +1357,7 @@ Page({
       const dy = target.y - projectile.y
       const d = Math.sqrt(dx * dx + dy * dy)
       const step = projectile.speed * dt
-      if (!isFinite(d) || d <= step + 7) {
+      if (!isFinite(d) || d <= step + GAME_MAP.settings.balloonHitRadius) {
         for (let b = 0; b < this.balloons.length; b += 1) {
           if (this.balloons[b].id === target.id) {
             if (this.popBalloon(this.balloons[b])) {
